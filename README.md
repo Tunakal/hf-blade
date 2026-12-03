@@ -98,6 +98,21 @@ To uninstall, delete those four files (and `hfblade.log` if it is there).
 To build it yourself, run `build.bat` (Visual Studio 2022 C++ tools), then `py -3 tools/make_release.py`
 for the zip.
 
+### Other mods
+
+HF Blade checks the game's code before each patch. If something there is different (another mod, another
+game version), it leaves that one feature off and writes it to `hfblade.log` instead of breaking the game.
+
+- **[File Limit Disabler](https://www.nexusmods.com/metalgearrisingrevengeance/mods/444) (v1.2):**
+  compatible. Its exe changes only a few memory-limit values and the large-address flag, none of them
+  near HF Blade's patches; every HF Blade check passes on it (tested statically, 2026-12-03). The
+  launcher's **Save & Play** starts the game through Steam, so with this mod save your settings in the
+  launcher, then start the game with the File Limit Disabler exe as that mod describes.
+- **[PC Fix by Steam006](https://community.pcgamingwiki.com/files/file/3197-metal-gear-rising-revengeance-pc-fix-by-steam006):**
+  not tested. Its files don't overlap with HF Blade's, but both change the frame rate and the resolution.
+  If you use both, turn off PC Fix's FPS and resolution options. PC Fix also raises the file limits, so
+  you may not need File Limit Disabler with it.
+
 ## Settings
 
 Settings live in `hfblade.ini`. An older `mgr-hfr.ini` from before the rename is copied over
