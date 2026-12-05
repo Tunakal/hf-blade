@@ -592,6 +592,20 @@ Reported in game on 2026-11-07: blood on the floor stayed 1-2 s at 120 fps and v
   120 fps. This was not visible in the test.
 - `[Fixes] EffectTimingFix`.
 
+**Regression, now off by default (0.1.3, 2026-12-05)**
+- A Nexus user reported broken attack telegraphs and effects. Tunahan saw Sundowner's sword trail and
+  his yellow attack's effects arrive late at 120 fps with the fix on.
+- 120 fps captures (NVIDIA App) confirmed it: with the fix on, the orange sword trail is identical in
+  pairs of frames, and the frame-to-frame difference alternates high/low (12, 8, 13, 5, 12, 4 ...).
+  With the fix off it is even (10, 10, 9, 9, 8 ...). Every non-timeline effect advances at 60 Hz
+  while the characters move at 120 Hz, so trails and telegraphs lag behind the motion.
+- The telegraph flashes themselves last as long as in the original (cyborgs about 0.15 s at 60 and
+  120 fps; Sundowner about 0.3 s, compared with a vanilla YouTube capture).
+- `EffectTimingFix` now defaults to 0. Without it, a few particle types that count update calls (blood
+  on the floor) fade sooner above 60 fps.
+- Next: decimate only those particle types and update everything else every frame. That needs the
+  types identified first (effect data blocks carry no names).
+
 ## 18. Title screen eye glow (runtime A/B, then static)
 
 Reported 2026-11-07: Raiden's eye glow on the title screen was missing.

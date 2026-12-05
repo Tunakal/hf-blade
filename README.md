@@ -64,8 +64,10 @@ The mod is a `dinput8.dll` proxy. It loads alongside dgVoodoo and ReShade withou
    - the right-stick camera turns at the same speed at any frame rate (`CameraTurnFix`);
    - button-mash QTEs (including Sundowner's shield), Blade Mode slow motion and the Blade Mode energy
      drain (`[Fixes]`); `QteEase` (default 60%) also makes mash gauges drain slower;
-   - particle effects such as blood on the floor update at 60 Hz with the right time step, so they last
-     as long as in the original game (`EffectTimingFix`);
+   - optional, off by default: particle effects update at 60 Hz with the right time step, so blood on
+     the floor lasts as long as in the original game (`EffectTimingFix=1`). The cost is that every
+     effect, including sword trails and attack telegraphs, then moves at 60 Hz and trails behind the
+     action; without it, some short particles such as blood fade sooner above 60 fps;
    - menu auto-repeat runs at the original rate, so one press moves one step;
    - timed slow-downs and hit-stop last as long as at 60 fps, for example the moment to enter Blade
      Mode when Armstrong throws debris (`SlowMoFix`);
@@ -155,7 +157,7 @@ automatically on first start.
 - **Photo mode** (`[PhotoMode]`): see [Photo mode](#photo-mode).
 - Any other `TargetFPS` from 60 to 360 can be set in the ini. The launcher shows it as "Custom".
 - Above 165 fps you need a matching display (or V-Sync off) and a fast CPU: the limiter mostly spins at
-  240–360 fps. Particle effects still update at 60 Hz (see `EffectTimingFix`).
+  240–360 fps.
 
 To actually reach 120 fps you need a 120 Hz+ display, or V-Sync turned off (for example in dgVoodoo).
 With `LogStats=1`, `hfblade.log` reports fps and the multiplier every 600 frames. At 120 fps the

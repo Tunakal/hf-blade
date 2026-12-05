@@ -1027,6 +1027,8 @@ static void InstallBlade(const char* ini)
 // but some particle types count update calls, so above 60 fps they die early: blood on the floor
 // lasted 1-2 s at 120 fps instead of several seconds. Fix: above 60 fps the effect updates run at
 // most once per 60 Hz tick, with the time step of all the frames since the last update.
+// Off by default since 0.1.3: at 120 fps every effect then advances only every other frame, so sword
+// trails and attack telegraphs trail behind the motion (RESEARCH.md section 17).
 // ---------------------------------------------------------------------------
 static const uintptr_t VA_ESP_KICK = 0x00F43A20, VA_ESP_KICK_RESUME = 0x00F43A26;  // EspListThread per-frame start
 static const uint8_t   kEspKickOrig[] = { 0x83, 0xEC, 0x0C, 0x53, 0x33, 0xDB };  // SUB ESP,0xC; PUSH EBX; XOR EBX,EBX
@@ -1156,7 +1158,7 @@ extern "C" __declspec(naked) void EspCtxHook()     // ST0 = frame mult for ctx+0
 
 static void InstallEffects(const char* ini)
 {
-    if (!GetPrivateProfileIntA("Fixes", "EffectTimingFix", 1, ini)) { Log("Effect timing fix disabled (EffectTimingFix=0)."); return; }
+    if (!GetPrivateProfileIntA("Fixes", "EffectTimingFix", 0, ini)) { Log("Effect timing fix disabled (EffectTimingFix=0)."); return; }
     bool ok = Matches("EspKick", VA_ESP_KICK, kEspKickOrig, sizeof kEspKickOrig);
     ok &= Matches("EspCallA", VA_ESP_CALL_A, kEspCallEdxOrig, sizeof kEspCallEdxOrig);
     ok &= Matches("EspCallB", VA_ESP_CALL_B, kEspCallEdxOrig, sizeof kEspCallEdxOrig);
