@@ -388,6 +388,13 @@ Pieces disappear through three paths:
 - the chain explosion `0x0093f4e5`;
 - other debris classes (Armor `0x005dab60`, Slider `0x005de340`, ZangekiBonus `0x005de1e0`).
 
+**Up to 16 cuts (2026-12-07).** A kept group holds its `DebrisExplodeManager` slot. `0x00942e00` registers a new
+piece in its group's slot or in an empty one, and quietly does nothing when all 12 are taken. Other code looks
+groups up in the slots (zandatsu: `0x00611560`, `0x00941450`), so a full table could affect newly cut enemies. When
+more than 6 slots are in use, the mod empties the slot of a kept group whose countdown has ended (list count
+`[+0x10]+8` = 0, then the game's own slot reset `0x00941d30`). Its pieces stay; once released they fade with their
+own lifetime instead of exploding together.
+
 `LogDebris=1` logs events, group ids and releases.
 
 Seventh run: enemies still exploded shortly after landing. The log showed skipped cut ids, releases

@@ -149,7 +149,7 @@ automatically on first start.
 - **In game:**
   - **F8** switches to the next FPS preset and saves it to the ini;
   - **F9** toggles between the mod and the original 60/30 fps.
-- **Debris** (`[Debris] KeepLastCuts`, default 2): the pieces of your last N cuts stay on the ground
+- **Debris** (`[Debris] KeepLastCuts`, default 2, up to 16): the pieces of your last N cuts stay on the ground
   instead of exploding and vanishing. Older cuts are cleaned up normally.
 - **Bodies** (`[Debris] KeepCorpses`, default 3): the bodies of the last N killed enemies stay on the
   ground. So far this covers the common cyborg soldiers and one other enemy type.

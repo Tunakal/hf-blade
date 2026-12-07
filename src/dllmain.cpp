@@ -1357,7 +1357,7 @@ struct DebrisEvent {
     int      ng;
     uint32_t groups[8];
 };
-static DebrisEvent g_events[8];     // ring; g_evCount used, newest at g_evNewest
+static DebrisEvent g_events[16];    // ring; g_evCount used, newest at g_evNewest
 static int     g_keepCuts = 0, g_evCount = 0, g_evNewest = -1, g_evNextId = 1, g_logDebris = 0;
 static int64_t g_lastNewPiece = 0;
 static void*   g_released[512];     // pointers of evicted pieces: never treat them as new again
@@ -1534,17 +1534,49 @@ extern "C" int __cdecl DebrisOnPiece(uint8_t* piece)
     return 1;
 }
 
-// Returns 1 if this DebrisExplodeManager slot's group belongs to one of the last N cuts.
-extern "C" int __cdecl DebrisGroupProtected(uint8_t* slot)
+static bool GroupInEvents(uint32_t group)
 {
-    const uint32_t group = *reinterpret_cast<uint32_t*>(slot + 0x14);
-    if (group == 0) return 0;
     DebrisGuard guard;
     for (int k = 0; k < g_evCount; ++k) {
         const DebrisEvent& e = g_events[(g_evNewest - k + _countof(g_events)) % _countof(g_events)];
-        for (int i = 0; i < e.ng; ++i) if (e.groups[i] == group) return 1;
+        for (int i = 0; i < e.ng; ++i) if (e.groups[i] == group) return true;
     }
-    return 0;
+    return false;
+}
+
+// The manager has 12 group slots, and a kept group never explodes, so it would hold its slot. With all 12 taken,
+// newly cut enemies get none, and the zandatsu code looks its target up there. When more than
+// 6 are in use, a kept slot is emptied without deleting its pieces; those then fade out on their own when released.
+static const uintptr_t VA_DEBRIS_MGR        = 0x01B36A60;   // slots at +0x40, 0xB0 bytes each
+static const uintptr_t VA_DEBRIS_SLOT_RESET = 0x00941D30;   // thiscall (slot)
+static const uint8_t   kDebrisSlotResetOrig[] = { 0x83, 0xEC, 0x0C, 0x53, 0x55, 0x56, 0x8B, 0xF1 };
+static bool g_debrisSlotReset = false;
+
+static void FreeSlotIfCrowded(uint8_t* slot)   // slot +0x10: list { vtable, data, count }, +0x88: its lock
+{
+    if (!g_debrisSlotReset) return;
+    int used = 0;
+    for (int i = 0; i < 12; ++i) {
+        const uint8_t* list = *reinterpret_cast<uint8_t**>(At<uint8_t>(VA_DEBRIS_MGR) + 0x40 + i * 0xB0 + 0x10);
+        if (list && *reinterpret_cast<const uint32_t*>(list + 8)) ++used;
+    }
+    if (used <= 6) return;
+    CRITICAL_SECTION* lock = *reinterpret_cast<uint32_t*>(slot + 0xA0) ? reinterpret_cast<CRITICAL_SECTION*>(slot + 0x88) : nullptr;
+    if (lock) EnterCriticalSection(lock);
+    if (g_logDebris) Log("debris: slot of group 0x%08X freed (%d in use)", *reinterpret_cast<uint32_t*>(slot + 0x14), used);
+    *reinterpret_cast<uint32_t*>(*reinterpret_cast<uint8_t**>(slot + 0x10) + 8) = 0;
+    typedef void(__thiscall* Fn)(void*);
+    reinterpret_cast<Fn>(VA_DEBRIS_SLOT_RESET + g_delta)(slot);
+    if (lock) LeaveCriticalSection(lock);
+}
+
+// A group is about to explode. Returns 1 if it belongs to one of the last N cuts.
+extern "C" int __cdecl DebrisGroupProtected(uint8_t* slot)
+{
+    const uint32_t group = *reinterpret_cast<uint32_t*>(slot + 0x14);
+    if (group == 0 || !GroupInEvents(group)) return 0;
+    FreeSlotIfCrowded(slot);
+    return 1;
 }
 
 extern "C" int __cdecl DebrisIsProtected(void* piece)
@@ -1701,6 +1733,7 @@ static void InstallDebris(const char* ini)
         }
     }
     if (!ok) { Log("Debris: signatures do not match. Not applied."); return; }
+    g_debrisSlotReset = Matches("DebrisSlotReset", VA_DEBRIS_SLOT_RESET, kDebrisSlotResetOrig, sizeof kDebrisSlotResetOrig);
 
     QueryPerformanceFrequency(&g_freq);
     g_debrisCont = VA_DEBRIS_CONT + g_delta;

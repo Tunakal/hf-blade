@@ -1470,7 +1470,7 @@ static void Load(HWND dlg)
 
     HWND keep = GetDlgItem(dlg, IDC_KEEPCUTS);
     AddItem(keep, L"Off", 0);
-    for (int n = 1; n <= 8; ++n) { swprintf_s(buf, n == 1 ? L"%d cut" : L"%d cuts", n); AddItem(keep, buf, n); }
+    for (int n = 1; n <= 16; n += n < 8 ? 1 : 2) { swprintf_s(buf, n == 1 ? L"%d cut" : L"%d cuts", n); AddItem(keep, buf, n); }
     SelectValue(keep, ReadInt(L"Debris", L"KeepLastCuts", cfg::kKeepLastCuts));
     HWND bodies = GetDlgItem(dlg, IDC_KEEPBODIES);
     AddItem(bodies, L"Off", 0);
