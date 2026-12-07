@@ -38,9 +38,9 @@ The mod is a `dinput8.dll` proxy. It loads alongside dgVoodoo and ReShade withou
    5120×1440. The camera aspect follows the chosen size. With `VertPlusFov`, screens taller than
    16:9 get more view above and below (Vert+), wider screens keep the game's Hor+, and the 3D HUD
    layer is sized for the real height. Use fullscreen.
-   - On 16:10 the 2D HUD is stretched about 11% vertically.
-   - On ultrawide the 2D HUD is stretched horizontally. A centred 16:9 HUD is planned.
-   - Ultrawide is untested in game.
+   - The HUD and the menus keep their 16:9 proportions in the centre of the screen (`HudAspect`), instead of
+     being stretched. Markers stay on their targets, and full-screen effects still fill the screen.
+   - Ultrawide was tested at 2560×1080 on a 16:10 screen, not on a real ultrawide monitor.
 4. **Persistent debris and bodies.** The pieces of your last cuts and the bodies of the last killed
    enemies stay on the ground instead of exploding and vanishing. GEKKOs still explode as in the
    original game, because their many large pieces cost frame rate and block the way (`KeepGekko`).

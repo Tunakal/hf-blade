@@ -452,6 +452,52 @@ static void WriteBytes(uintptr_t va, const void* data, size_t len)
 // Display: render the in-game "1920x1080" option at Width x Height (16:10, ultrawide, ...) without
 // letterboxing. Independent of the frame-rate patches; all-or-nothing on its own signatures.
 // ---------------------------------------------------------------------------
+// At startup the game takes the first of its six sizes that the screen lists as a mode and that is not wider
+// than the desktop. A supersampled or otherwise unlisted Width x Height fails that and the game silently
+// renders at 1366x768 or less. The hook accepts our size (entry 0); the back buffer stays at desktop size.
+static const uintptr_t VA_MODE_PICK = 0x00F9B776, VA_MODE_PICK_FOUND = 0x00F9B7DC;
+static const uintptr_t VA_MODE_FLAGS = 0x01F20668;   // int available[6], int refresh[6]
+static int g_screenHz = 60;
+static bool g_displayOn = false;   // our render size is active
+extern "C" { uintptr_t g_modeFound = 0; }
+
+extern "C" void __cdecl ModePick(float* refresh)
+{
+    int* flags = At<int>(VA_MODE_FLAGS);
+    if (flags[0]) return;
+    flags[0] = 1;
+    flags[6] = g_screenHz;
+    *refresh = float(g_screenHz);
+    Log("Display: the screen does not list this size; using it as the internal resolution anyway.");
+}
+
+extern "C" __declspec(naked) void ModePickHook()   // ECX = 0, EDX = &entry0.refresh
+{
+    __asm {
+        pushad
+        push  edx
+        call  ModePick
+        add   esp, 4
+        popad
+        jmp   dword ptr [g_modeFound]
+    }
+}
+
+static void InstallModePick()
+{
+    const uint8_t* p = At<uint8_t>(VA_MODE_PICK);   // CMP [ECX*4 + flags], EBX; JE next
+    if (p[0] != 0x39 || p[1] != 0x1C || p[2] != 0x8D || p[7] != 0x74 || p[8] != 0x4F ||
+        *reinterpret_cast<const uint32_t*>(p + 3) != uint32_t(VA_MODE_FLAGS + g_delta)) {
+        Log("Display: mode selection not recognised; sizes the screen does not list will not work.");
+        return;
+    }
+    DEVMODEA dm = {};
+    dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1) g_screenHz = int(dm.dmDisplayFrequency);
+    g_modeFound = VA_MODE_PICK_FOUND + g_delta;
+    WriteJmp(VA_MODE_PICK, &ModePickHook, 7);
+}
+
 static void InstallDisplay(const char* ini)
 {
     // [Display] Width/Height; older configs only have Height1920 (width 1920).
@@ -496,6 +542,8 @@ static void InstallDisplay(const char* ini)
     for (size_t i = 0; i < _countof(VA_LETTERBOX); ++i)
         WriteBytes(VA_LETTERBOX[i], kXorEaxEax, sizeof kXorEaxEax);
     Log("Display: 1920x1080 option -> %dx%d, camera aspect %.4f, letterbox off.", width, height, aspect);
+    InstallModePick();
+    g_displayOn = true;
     if (GetPrivateProfileIntA("Display", "VertPlusFov", 1, ini)) {
         g_fovAspect = aspect;
         g_fovK = aspect < 16.0f / 9.0f ? (16.0f / 9.0f) / aspect : 1.0f;
@@ -840,6 +888,8 @@ static void InstallVertPlus()
     Log("Aspect FOV applied: %u projection calls, world x%.3f, 3D UI x%.3f (tan).",
         (unsigned)_countof(VA_PROJ_CALLS), g_fovK, g_fovKUi);
 }
+
+#include "hudaspect.inl"
 
 // ---------------------------------------------------------------------------
 // Timed slow motion and hit-stop ([Fixes] SlowMoFix). See docs/RESEARCH.md section 13.
@@ -2025,6 +2075,7 @@ static void Install()
 
     InstallDisplay(ini);
     InstallVertPlus();
+    if (g_displayOn) InstallHudAspect(ini);
     InstallDebris(ini);
     InstallCorpses(ini);
     InstallGekko(ini);

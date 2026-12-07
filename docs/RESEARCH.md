@@ -873,6 +873,37 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
 - The freerun state `JumpStatePl0010` (`0x00bdee30`) is a different, parkour jump. Its air drift
   decays by 0.8 per frame when the stick is released. Not patched.
 
+## 26. HUD aspect and unlisted resolutions (Frida + static, 2026-12-07)
+
+**HUD aspect** (`src/hudaspect.inl`, `[Display] HudAspect`, default 1)
+- Tested by rendering at 2560x1080 on a 1920x1200 screen and unstretching the screenshots.
+- Every UI element is drawn by one of two renderers, quads `0x00ccba80` and text `0x00ccccd0`. Each picks a
+  matrix: 3D UI `0x01dc2b80` (mode 1), flagged `0x01dc2c40`, pixel space `0x01dc2c80` (mode 0). They are
+  built at the start of each UI layer by `0x00cacbd0`, `0x00cacc70` and `0x00cacc90`. Modes 2 and 3 (game
+  camera) were never seen.
+- The patch makes copies with clip-space X (wide screens) or Y (tall) scaled to the 16:9 area, and the
+  renderers push those.
+- **Markers** (lock-on, Blade Mode boxes, enemy tags) get their pixel position from the game camera,
+  `Camera::WorldToScreen` `0x00d9fa80` on `0x01bea1d0`. The 60 calls from UI code (`0x00cb0000` to
+  `0x00d45000`) go through a wrapper that moves the result outwards by the same factor, so it lands on the
+  target. The other 78 callers are gameplay code and are untouched. A target outside the 16:9 area counts as
+  off-screen for the UI.
+- **Full-screen quads** keep the game's matrix:
+  - shader kinds 1, 3 and 4 (quad `+0x0C`), which copy the screen (`0x00eb9070`) and draw it blurred or
+    distorted, for example the zandatsu radial blur;
+  - pixel-space quads whose origin is the top-left corner: the dimming behind menus.
+- Scissor rectangles (`0x00f98bf0`, x y w h) are remapped: the radar at (1004, 54, 180, 180) and clipped UI.
+- On 16:10 (2880x1800) the HUD now measures like the original 16:9 game: 120 px from the name to the item
+  icon, against 122 px in a vanilla capture and 133 px before. The radar is square.
+- Not covered: mouse hit tests in menus, and the post-effect quads that build their own ortho matrix.
+
+**Unlisted resolutions**
+- At startup `0x00f9b5c7` fills a table of six sizes, marks those the screen lists as a mode (`0x01f20668`),
+  and takes the first one that is marked and not wider than the desktop. A `Width`x`Height` the screen does
+  not list (2560x1080 on this laptop) falls through to 1366x768 without any message. The log
+  shows that 2880x1800 supersampling is not listed there either, so it took the same path.
+- The patch at `0x00f9b776` always takes entry 0, our size. The back buffer stays at desktop size.
+
 ## Goals (player list, 2026-11-12/13)
 
 Done or mostly done: resolution and wide screen, quick boss-weapon switch, up to 360 Hz, photo mode.

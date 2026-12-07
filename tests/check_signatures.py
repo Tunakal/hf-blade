@@ -90,6 +90,26 @@ PROJ_CALLS = (0x985F6C, 0xA28128, 0xA460F6, 0xCACB8D, 0xCACC2D, 0xD1E43E, 0xD1E4
 RELOCATED = {"QteFsub%d" % i: (va, 0x0163CCE0) for i, va in
              enumerate((0x5AC120, 0x5AC5B3, 0x5AEEA5, 0x840AC9, 0x8410FA))}
 
+def check_hud_aspect(h, delta):
+    """The call sites and matrix pushes of src/hudaspect.inl, read from that file."""
+    import os, re
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "hudaspect.inl"), encoding="utf-8").read()
+    def arr(name):
+        return [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]+", re.search(r"\b%s(?:\[\d*\])\s*=\s*\{(.*?)\};" % name, src, re.S).group(1))]
+    bad = 0
+    for sites, target in (("VA_UI_MTX_3D_CALLS", 0xCACBD0), ("VA_UI_MTX_FLAG_CALLS", 0xCACC70), ("VA_UI_MTX_ORTHO_CALLS", 0xCACC90),
+                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_WTS_UI_CALLS", 0xD9FA80)):
+        for va in arr(sites):
+            p = read(h, va + delta, 5)
+            if p[0] != 0xE8 or va + 5 + struct.unpack("<i", p[1:])[0] != target:
+                bad += 1; print("HudAspect %s 0x%X MISMATCH" % (sites, va))
+    for m, t, q, j in zip(arr("VA_UI_MTX"), arr("VA_UI_TEXT_PUSH"), arr("VA_UI_QUAD_PUSH"), arr("kUiQuadJmp")):
+        want = b"h" + struct.pack("<I", (m + delta) & 0xFFFFFFFF)
+        if read(h, t + delta, 5) != want or read(h, q + delta, 7) != want + bytes([0xEB, j]):
+            bad += 1; print("HudAspect push 0x%X / 0x%X MISMATCH" % (t, q))
+    print("HudAspect calls %s" % ("OK" if not bad else "MISMATCH"))
+    return not bad
+
 def read(h, addr, n):
     buf = ctypes.create_string_buffer(n); got = ctypes.c_size_t()
     if not k32.ReadProcessMemory(h, ctypes.c_void_p(addr), buf, n, ctypes.byref(got)):
@@ -166,6 +186,12 @@ try:
     want = (0x0167793C + delta) & 0xFFFFFFFF
     good = p[:2] == bytes.fromhex("C706") and struct.unpack("<I", p[2:])[0] == want
     print("Em0600Ctor %s (expect C706 %08X) %s" % (p.hex(" "), want, "OK" if good else "MISMATCH"))
+    ok &= good
+    ok &= check_hud_aspect(pi.hProcess, delta)
+    p = read(pi.hProcess, 0xF9B776 + delta, 9)   # display mode selection: CMP [ECX*4 + flags], EBX; JE
+    want = (0x01F20668 + delta) & 0xFFFFFFFF
+    good = p[:3] == bytes.fromhex("391C8D") and struct.unpack("<I", p[3:7])[0] == want and p[7:] == bytes.fromhex("744F")
+    print("ModePick %s %s" % (p.hex(" "), "OK" if good else "MISMATCH"))
     ok &= good
     print("RESULT:", "PASS" if ok else "FAIL")
 finally:
