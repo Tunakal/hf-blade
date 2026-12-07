@@ -841,6 +841,38 @@ felt harder than at 60 fps.
   (drop to the original timing while a prompt is shown) was tried and rejected (crash during the test,
   which the dump put in XAudio2, and the player did not want fps drops). Kept in `git stash`.
 
+## 25. Jump height (Frida + static, 2026-12-07)
+
+Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
+
+**Measured** (player `y` at `[pl+0x44]`, action `[pl+0x618]`: 4 = jump, 5 = ninja-run jump, 12-14 = landing)
+
+| Jump start speed | Normal jump | Ninja-run jump |
+|---|---|---|
+| 60 fps, original (0.03) | 2.848 | 1.896 |
+| 120 fps, original (0.015) | 2.622 | 1.680 |
+| 120 fps, forced to 0.03 | 2.945 | 2.017 |
+
+**Cause**
+- Actions 4 and 5 run `0x00bbf670` (dispatch tables `0x00c054d4` and `0x00c11574`). Velocity is
+  `[pl+0x890..0x898]`, the step `[pl+0x910]`.
+- Phase 2 sets `vy = 0.03 * step`. The thrust (`vy += 0.03 * step` for 7 ticks while the button is held)
+  and the gravity step `0x00b7ade0` (`vy -= 0.01 * step`, moves by `v * step`) scale correctly. So only
+  the start speed depends on the frame rate: it is halved at 120 fps.
+- The same start code is at `0x0086a5b8`, `0x0086acc5` and `0x008ac812` (DLC characters).
+- Air steering `0x00bbfd11` blends the horizontal speed toward the stick by 0.9 or 0.93 per frame.
+
+**Fix** (`[Fixes] JumpFix`, default 1)
+- Using 0.03 at every frame rate overshoots by 3-6%, because the game integrates with the end-of-frame
+  speed and loses less height with short steps. Solving that sum for the 60 fps height gives a start
+  speed of about 0.0196 + 0.0104 * mult. The patch uses `0.03 * (2 + mult) / 3` (0.025 at 120 fps).
+  Measured with the patch (2026-12-07): 2.836 and 1.903 at 120 fps, 2.848 and 1.896 at 60 fps, so within
+  0.5%. Ninja-run jump distance: 8.14-8.26 at 120 fps, 7.58-8.49 at 60 fps. The DLC characters and other
+  frame rates are not measured.
+- Air steering uses `k^mult`.
+- The freerun state `JumpStatePl0010` (`0x00bdee30`) is a different, parkour jump. Its air drift
+  decays by 0.8 per frame when the stick is released. Not patched.
+
 ## Goals (player list, 2026-11-12/13)
 
 Done or mostly done: resolution and wide screen, quick boss-weapon switch, up to 360 Hz, photo mode.

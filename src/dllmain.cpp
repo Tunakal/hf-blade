@@ -944,6 +944,87 @@ static void InstallSlowMo(const char* ini)
     Log("Slow-motion fix applied: timed slow-downs and hit-stop last as long as at 60 fps (6 counters).");
 }
 
+// ---------------------------------------------------------------------------
+// Jump height and air steering ([Fixes] JumpFix). See docs/RESEARCH.md section 25.
+// A jump starts with the upward speed 0.03 * step, so above 60 fps it starts slower and ends lower. The
+// rest of the jump (thrust, gravity) is frame-rate correct. The start speed that gives the 60 fps height
+// with the game's integrator is close to 0.03 * (2 + mult) / 3. Air steering keeps 0.9 or 0.93 of the
+// horizontal speed per frame; that becomes k^mult.
+// ---------------------------------------------------------------------------
+static const uintptr_t VA_JUMP_IMPULSE[] = { 0x00BBF8E6, 0x0086A5B8, 0x0086ACC5, 0x008AC812 };  // Raiden, then the DLC characters
+static const uint8_t   kJumpImpulseOrig[] = { 0xD9, 0x86, 0x10, 0x09, 0x00, 0x00,   // FLD [ESI+0x910] (replaced)
+                                              0xDE, 0xCA, 0xD9, 0xC9, 0xD9, 0x9E, 0x94, 0x08, 0x00, 0x00 };
+static const uintptr_t VA_AIR_BLEND = 0x00BBFD11, VA_AIR_BLEND_RESUME = 0x00BBFD16;
+static const uint8_t   kAirBlendOrig[] = { 0xD9, 0xE8, 0x5F, 0xD8, 0xE1 };          // FLD1; POP EDI; FSUB ST,ST(1)
+
+extern "C" {
+    float     g_jumpTwo = 2.0f, g_jumpThree = 3.0f;
+    uintptr_t g_airBlendResume = 0;
+}
+
+// Replaces "FLD [ESI+0x910]" (CALL + NOP): the step, times (2 + mult) / (3 * mult) above 60 fps. The step
+// already contains mult, so this leaves the slow-motion rate times (2 + mult) / 3.
+extern "C" __declspec(naked) void JumpImpulseHook()
+{
+    __asm {
+        push    eax
+        mov     eax, dword ptr [g_multPtr]
+        fld     dword ptr [esi + 0x910]
+        fld1
+        fld     dword ptr [eax]         // st0 = mult, st1 = 1, st2 = step
+        fcomi   st, st(1)
+        jae     plain
+        fstp    st(1)                   // st0 = mult, st1 = step
+        fld     st(0)
+        fadd    dword ptr [g_jumpTwo]
+        fdivrp  st(1), st               // st0 = (2 + mult) / mult, st1 = step
+        fdiv    dword ptr [g_jumpThree]
+        fmulp   st(1), st
+        pop     eax
+        ret
+    plain:
+        fstp    st(0)
+        fstp    st(0)
+        pop     eax
+        ret
+    }
+}
+
+extern "C" float __cdecl AirKeep(float k)
+{
+    const float m = *reinterpret_cast<const float*>(g_multPtr);
+    return (m > 0.0f && m < 1.0f) ? powf(k, m) : k;
+}
+
+extern "C" __declspec(naked) void AirBlendHook()   // st0 = k; EAX, ECX and EDX are dead here
+{
+    __asm {
+        sub     esp, 4
+        fstp    dword ptr [esp]
+        call    AirKeep
+        add     esp, 4
+        fld1
+        pop     edi
+        fsub    st, st(1)
+        jmp     dword ptr [g_airBlendResume]
+    }
+}
+
+static void InstallJump(const char* ini)
+{
+    if (!GetPrivateProfileIntA("Fixes", "JumpFix", cfg::kJumpFix, ini)) { Log("Jump fix disabled (JumpFix=0)."); return; }
+    g_multPtr = VA_FRAME_MULT + g_delta;
+    unsigned n = 0;
+    for (uintptr_t va : VA_JUMP_IMPULSE)
+        if (Matches("JumpImpulse", va, kJumpImpulseOrig, sizeof kJumpImpulseOrig)) { WriteCall(va, &JumpImpulseHook, 6); ++n; }
+    const bool blend = Matches("AirBlend", VA_AIR_BLEND, kAirBlendOrig, sizeof kAirBlendOrig);
+    if (blend) {
+        g_airBlendResume = VA_AIR_BLEND_RESUME + g_delta;
+        WriteJmp(VA_AIR_BLEND, &AirBlendHook, sizeof kAirBlendOrig);
+    }
+    Log("Jump fix applied: %u of %u jump starts, air steering %s.", n, (unsigned)_countof(VA_JUMP_IMPULSE), blend ? "yes" : "no");
+}
+
 // Scales frame-counted button-mash QTE logic by the frame multiplier.
 static void InstallQte(const char* ini)
 {
@@ -2003,6 +2084,7 @@ static void Install()
     // Depends on LimiterHook updating g_qteDecay / g_ticks60 every frame.
     InstallQte(ini);
     InstallSlowMo(ini);
+    InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);
     InstallTitleFps(ini);

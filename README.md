@@ -71,6 +71,7 @@ The mod is a `dinput8.dll` proxy. It loads alongside dgVoodoo and ReShade withou
    - menu auto-repeat runs at the original rate, so one press moves one step;
    - timed slow-downs and hit-stop last as long as at 60 fps, for example the moment to enter Blade
      Mode when Armstrong throws debris (`SlowMoFix`);
+   - jumps reach the same height and distance as at 60 fps (`JumpFix`);
    - frame time is measured with a double-precision timer, so long sessions do not jitter
      (`PreciseFrameTime`).
 
