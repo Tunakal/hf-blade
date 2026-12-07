@@ -93,14 +93,14 @@ extern "C" __declspec(naked) void UiMtxOrthoHook()
 
 // The matrix for one quad. Shader kinds 1, 3 and 4 (+0x0C) draw a copy of the screen (blur, distortion), and a
 // 2D quad whose origin (world matrix at +0x20) is the top-left corner is the dimming behind menus: both cover
-// the screen and keep the game's matrix.
+// the screen and keep the game's matrix. The corner is not exact: the game shifts y by 1 to 2 pixels.
 extern "C" uintptr_t __cdecl UiQuadMatrix(const uint8_t* quad, int which)
 {
     const int kind = *reinterpret_cast<const int*>(quad + 0x0C);
     bool full = kind == 1 || kind == 3 || kind == 4;
     if (!full && which == 2) {
         const float x = *reinterpret_cast<const float*>(quad + 0x50), y = *reinterpret_cast<const float*>(quad + 0x54);
-        full = fabsf(x) < 1.0f && fabsf(y) < 1.0f;
+        full = fabsf(x) < 3.0f && fabsf(y) < 3.0f;
     }
     return full ? g_uiGame[which] : g_uiOurs[which];
 }

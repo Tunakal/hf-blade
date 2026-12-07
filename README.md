@@ -40,6 +40,7 @@ The mod is a `dinput8.dll` proxy. It loads alongside dgVoodoo and ReShade withou
    layer is sized for the real height. Use fullscreen.
    - The HUD and the menus keep their 16:9 proportions in the centre of the screen (`HudAspect`), instead of
      being stretched. Markers stay on their targets, and full-screen effects still fill the screen.
+   - The camera shake from hits and explosions can be reduced or turned off (`ScreenShake`).
    - Ultrawide was tested at 2560×1080 on a 16:10 screen, not on a real ultrawide monitor.
 4. **Persistent debris and bodies.** The pieces of your last cuts and the bodies of the last killed
    enemies stay on the ground instead of exploding and vanishing. GEKKOs still explode as in the
@@ -133,8 +134,8 @@ automatically on first start.
   - **Play:** a summary and Save & Play;
   - **Gameplay:** FPS preset (60 to 360), menu FPS, the fixes, QTE ease, debris and bodies;
   - **Display:** render size, FOV and supersampling. Supersampling (on/off, factor 1.78x or 2.25x)
-    renders the game larger than the render size and lets NVIDIA DLDSR or AMD VSR shrink it to the
-    screen, for a cleaner image. The driver option must be on. It can lower fps a lot (in one test, 2.25x
+    renders the game larger than the render size and shrinks it to the screen, for a cleaner image.
+    NVIDIA DLDSR or AMD VSR is no longer needed for it. It can lower fps a lot (in one test, 2.25x
     on a laptop RTX 5070 Ti went from about 200 to 110 fps).
   - **Controller:** PlayStation button icons and the quick weapon switch;
   - **Photo Mode:** the controls;

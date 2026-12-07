@@ -42,6 +42,9 @@
 #define IDC_CH_FUEL    1054
 #define IDC_CH_ITEMS   1055
 #define IDC_PSICONS    1056
+#define IDC_HUDASPECT  1057
+#define IDC_L_SHAKE    1058
+#define IDC_SHAKE      1059
 #define IDC_NAV0       1060   // sidebar rows: IDC_NAV0 .. IDC_NAV0 + 7 (Play, Gameplay, Display, Controller, Photo Mode, Cheats, Launcher, Log)
 #define IDC_PLAYBIG    1070
 #define IDC_SOUND      1071

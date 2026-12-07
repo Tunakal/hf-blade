@@ -59,7 +59,8 @@ static const uintptr_t VA_RES_IDX5_W   = 0x00A30EAA; // MOV EAX,0x780 (index 5 =
 static const uint8_t   kResTableWOrig[] = { 0x00, 0x00, 0xF0, 0x44 };          // 1920.0f
 static const uint8_t   kResIdx5WOrig[] = { 0xB8, 0x80, 0x07, 0x00, 0x00 };     // MOV EAX,1920
 // The two perspective calls of the 3D UI layer (its eye distance assumes a 1080-tall screen).
-static const uintptr_t VA_PROJ_UI_CALLS[] = { 0x00CACB8D, 0x00CACC2D };
+static const uintptr_t VA_PROJ_UI_CALLS[4] = { 0x00CACB8D, 0x00CACC2D,    // UI start
+                                                0x00D1E43E, 0x00D1E47C };  // rebuild (0x00d1e1e0)
 static const uint8_t   kCamAspectOrig[] = { 0x39, 0x8E, 0xE3, 0x3F };          // 1.7777778f
 // Perspective builder (cdecl: out, vertical fov rad, aspect, near, far, 0, 0) and its 9 call sites.
 static const uintptr_t VA_PROJ         = 0x00DDCCC0;
@@ -314,13 +315,14 @@ extern "C" {
     float     g_fovAspect = 0.0f;   // patched camera aspect (0 = hook inactive)
     float     g_fovK = 1.0f;        // world cameras: (16/9) / aspect when narrower than 16:9, else 1
     float     g_fovKUi = 1.0f;      // 3D UI layer: height / 1080
-    uintptr_t g_projUiRet[2] = {};  // relocated return addresses of the UI calls
+    uintptr_t g_projUiRet[4] = {};  // relocated return addresses of the UI calls
 }
 
 extern "C" void __cdecl AdjustFov(float* fovAspect, uintptr_t ret)
 {
     if (g_fovAspect == 0.0f || fabsf(fovAspect[1] - g_fovAspect) >= 1e-3f) return;
-    const float k = (ret == g_projUiRet[0] || ret == g_projUiRet[1]) ? g_fovKUi : g_fovK;
+    float k = g_fovK;
+    for (uintptr_t ui : g_projUiRet) if (ret == ui) k = g_fovKUi;
     if (k != 1.0f) fovAspect[0] = 2.0f * atanf(tanf(fovAspect[0] * 0.5f) * k);
 }
 
@@ -786,6 +788,18 @@ extern "C" __declspec(naked) void RepeatKbHook()
         jmp   dword ptr [g_repKbSkip]
     }
 }
+// Some menus repeat a held direction on their own: 0xca8620(count, limit) counts 10 or
+// 20 calls, one per frame. These two calls count original-rate ticks as well.
+static const uintptr_t VA_MENU_COUNT = 0x00CA8620;                          // cdecl (int* count, int limit)
+static const uintptr_t VA_MENU_HOLD[2] = { 0x0099495C, 0x009BCAB2 };        // CALL 0xca8620
+static const uint8_t kMenuHoldOrig[2][5] = { { 0xE8, 0xBF, 0x3C, 0x31, 0x00 }, { 0xE8, 0x69, 0xBB, 0x2E, 0x00 } };
+static int __cdecl MenuHoldCount(int* count, int limit)
+{
+    if (!g_repeatTick) return 0;
+    typedef int(__cdecl* Fn)(int*, int);
+    return reinterpret_cast<Fn>(VA_MENU_COUNT + g_delta)(count, limit);
+}
+static void WriteCall(uintptr_t va, const void* target, size_t len);
 static void UpdateRepeatTick(bool mode30)
 {
     static int64_t last = 0;
@@ -816,6 +830,12 @@ static void InstallInputRepeat()
     WriteJmp(VA_REPEAT_PAD, &RepeatPadHook, sizeof kRepeatPadOrig);
     WriteJmp(VA_REPEAT_KB, &RepeatKbHook, sizeof kRepeatKbOrig);
     Log("Input repeat: menu auto-repeat runs at the original rate.");
+    if (!Matches("MenuHold0", VA_MENU_HOLD[0], kMenuHoldOrig[0], 5) ||
+        !Matches("MenuHold1", VA_MENU_HOLD[1], kMenuHoldOrig[1], 5)) {
+        Log("Menu hold: signatures do not match. Not applied.");
+        return;
+    }
+    for (uintptr_t va : VA_MENU_HOLD) WriteCall(va, &MenuHoldCount, 5);
 }
 
 extern "C" void __cdecl LimiterHook()
@@ -883,7 +903,7 @@ static void InstallVertPlus()
         }
     }
     g_projAddr = VA_PROJ + g_delta;
-    for (int i = 0; i < 2; ++i) g_projUiRet[i] = VA_PROJ_UI_CALLS[i] + g_delta + 5;
+    for (int i = 0; i < 4; ++i) g_projUiRet[i] = VA_PROJ_UI_CALLS[i] + g_delta + 5;
     for (uintptr_t va : VA_PROJ_CALLS) WriteCall(va, &FovStub, 5);
     Log("Aspect FOV applied: %u projection calls, world x%.3f, 3D UI x%.3f (tan).",
         (unsigned)_countof(VA_PROJ_CALLS), g_fovK, g_fovKUi);
@@ -2024,6 +2044,7 @@ static void InstallGekko(const char* ini)
 
 #include "photomode.inl"
 #include "weaponswitch.inl"
+#include "shake.inl"
 #include "cheats.inl"
 #include "buttonicons.inl"
 
@@ -2083,6 +2104,7 @@ static void Install()
     InstallPhotoMode(ini);
     InstallWeaponSwitch(ini);
     InstallCheats();
+    InstallShake();
     InstallButtonIcons(ini);
 
     bool ok = Matches("Limiter", VA_LIMITER, kLimiterOrig, sizeof kLimiterOrig);

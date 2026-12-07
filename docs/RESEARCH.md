@@ -219,7 +219,9 @@ horizontally than 16:9 (Hor−). Unknowns:
   (`0x009c5330`); other widths keep index 5, so the 3D UI eye distance still assumes H=1080.
 - FOV rule per call site (the return address identifies it):
   - world cameras: `tan` × (16/9)/aspect only when aspect < 16/9; wider screens are already Hor+;
-  - the two 3D UI calls (`0x00cacb8d`, `0x00cacc2d`): `tan` × H/1080.
+  - the two 3D UI calls (`0x00cacb8d`, `0x00cacc2d`): `tan` × H/1080. Since 0.1.4 also the two calls that
+    rebuild the same camera (`0x00d1e43e`, `0x00d1e47c`); before, they got the world factor, which magnified
+    the UI at heights other than 1080 and 1200 (seen at 2880x1800 on the title screen).
 - Not done:
   - the 2D HUD is still mapped per axis (`x·W/1280`), so it stretches on ultrawide;
   - FMV aspect is unknown.
@@ -725,6 +727,11 @@ Player report: at 360 fps one tap in the chapter menu moved 2-3 steps; at 120 fp
   advances only on an original-rate tick (30 Hz in the 30 fps menu mode, else 60 Hz, computed once per
   frame after Present). Without a tick the repeat test is skipped, so the repeat mask stays equal to the
   trigger mask.
+- **Menus with their own repeat (2026-12-07).** One D-pad press still moved two steps at 120 fps in the menu
+  around `0x009bd8c1`. A Frida trace showed one trigger per press, held for 90 to 148 ms. That menu calls
+  `0x00994910`, which counts held frames with `0x00ca8620(count, limit)` against 10: 333 ms at 30 fps, 83 ms at
+  120. `0x009bcab2` does the same with 20. Both calls now count only on the original-rate tick. The other 51
+  callers of `0x00ca8620` are unchanged.
 
 ## 20. 240–360 fps
 
@@ -891,7 +898,8 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
 - **Full-screen quads** keep the game's matrix:
   - shader kinds 1, 3 and 4 (quad `+0x0C`), which copy the screen (`0x00eb9070`) and draw it blurred or
     distorted, for example the zandatsu radial blur;
-  - pixel-space quads whose origin is the top-left corner: the dimming behind menus.
+  - pixel-space quads whose origin is the top-left corner: the dimming behind menus. The test allows 3 pixels,
+    because on the save slot screen the origin is at y = -1 or 1.5.
 - Scissor rectangles (`0x00f98bf0`, x y w h) are remapped: the radar at (1004, 54, 180, 180) and clipped UI.
 - On 16:10 (2880x1800) the HUD now measures like the original 16:9 game: 120 px from the name to the item
   icon, against 122 px in a vanilla capture and 133 px before. The radar is square.
@@ -903,6 +911,14 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
   not list (2560x1080 on this laptop) falls through to 1366x768 without any message. The log
   shows that 2880x1800 supersampling is not listed there either, so it took the same path.
 - The patch at `0x00f9b776` always takes entry 0, our size. The back buffer stays at desktop size.
+
+## 27. Screen shake (static, 2026-12-07)
+
+- The shake manager `0x01beb8e0` has 16 slots at `0x01dc5f60` (`cCameraShake` and subclasses, 0x44 bytes).
+  `0x00db1e20` returns the strongest one as an eye offset and a rotation. Its two callers (`0x00db540b`, the
+  gameplay camera through `0x00db53c0`, and `0x00db1fb0`) store them at `cam+0x510` and `cam+0x520`.
+- **Patch** (`src/shake.inl`, `[Display] ScreenShake`, percent, default 100): both calls go through a wrapper
+  that scales the two vectors. Read again when the ini changes.
 
 ## Goals (player list, 2026-11-12/13)
 

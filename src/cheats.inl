@@ -73,6 +73,7 @@ static void CheatTick()
         if (GetFileAttributesExA(g_ini, GetFileExInfoStandard, &fa) && CompareFileTime(&fa.ftLastWriteTime, &g_chIniTime) != 0) {
             g_chIniTime = fa.ftLastWriteTime;
             CheatReadIni(false);
+            ShakeReadIni(false);
         }
     }
     if (!g_chHealth && !g_chFuel) return;

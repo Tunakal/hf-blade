@@ -65,6 +65,8 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "Vanish0030": (0xB67710, bytes.fromhex("D9EE5683EC08")),
          "RepeatPad": (0xDDAE35, bytes.fromhex("FF412C8B412C")),
          "RepeatKb": (0xDDA23F, bytes.fromhex("FF402C8B482C")),
+         "MenuHold0": (0x99495C, bytes.fromhex("E8BF3C3100")),
+         "MenuHold1": (0x9BCAB2, bytes.fromhex("E869BB2E00")),
          "ChMaxHp": (0xB7C980, bytes.fromhex("56578BF1")),
          "ChConsume": (0x94D8D0, bytes.fromhex("FF49548B4154")),
          "SndPost": (0xE5E050, bytes.fromhex("83EC0C8B4424108B4C2414")),
@@ -91,14 +93,15 @@ RELOCATED = {"QteFsub%d" % i: (va, 0x0163CCE0) for i, va in
              enumerate((0x5AC120, 0x5AC5B3, 0x5AEEA5, 0x840AC9, 0x8410FA))}
 
 def check_hud_aspect(h, delta):
-    """The call sites and matrix pushes of src/hudaspect.inl, read from that file."""
+    """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
     import os, re
-    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "hudaspect.inl"), encoding="utf-8").read()
+    d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+    src = "".join(open(os.path.join(d, f), encoding="utf-8").read() for f in ("hudaspect.inl", "shake.inl"))
     def arr(name):
         return [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]+", re.search(r"\b%s(?:\[\d*\])\s*=\s*\{(.*?)\};" % name, src, re.S).group(1))]
     bad = 0
     for sites, target in (("VA_UI_MTX_3D_CALLS", 0xCACBD0), ("VA_UI_MTX_FLAG_CALLS", 0xCACC70), ("VA_UI_MTX_ORTHO_CALLS", 0xCACC90),
-                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_WTS_UI_CALLS", 0xD9FA80)):
+                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_SHAKE_CALLS", 0xDB1E20), ("VA_WTS_UI_CALLS", 0xD9FA80)):
         for va in arr(sites):
             p = read(h, va + delta, 5)
             if p[0] != 0xE8 or va + 5 + struct.unpack("<i", p[1:])[0] != target:

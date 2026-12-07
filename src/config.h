@@ -31,6 +31,7 @@ static const int kQteEase      = 60;    // [Fixes] QteEase, percent 10..100
 static const int kSlowMoFix    = 1;     // [Fixes] SlowMoFix: timed slow-downs and hit-stop in real time
 static const int kJumpFix      = 1;     // [Fixes] JumpFix: jump height and air steering as at 60 fps
 static const int kBladeModeFix = 1;     // [Fixes] BladeModeFix
+static const int kScreenShake  = 100;   // [Display] ScreenShake, percent 0..100
 static const int kHudAspect    = 1;     // [Display] HudAspect: HUD and menus in a centred 16:9 area
 static const int kWidth        = 0;     // [Display] Width  (render size for the game's "1920x1080" option)
 static const int kHeight       = -1;    // [Display] Height: -1 = the primary screen's resolution, 0 = off (older configs: Height1920)

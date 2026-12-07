@@ -167,13 +167,15 @@ static const Tip kTips[] = {
     { IDC_MUTE, 0, L"Turn the launcher's sound effects on or off." },
     { IDC_SOUND, 0, L"Play the cut sound effects when the launcher opens and in the preview. The speaker button in the top bar does the same." },
     { IDC_RES, IDC_L_RES, L"The size the game renders at when '1920x1080' is selected in its own options. Pick your screen's resolution for a sharp, full-screen picture." },
-    { IDC_SUPERSAMPLE, 0, L"Renders the game larger than the render size and lets the graphics driver shrink it to your screen: a cleaner, less jagged image. It can lower fps a lot (in one test, 2.25x took a laptop RTX 5070 Ti from about 200 to 110 fps). Needs an NVIDIA or AMD graphics card: turn on NVIDIA DLDSR or AMD VSR in the driver first." },
+    { IDC_SUPERSAMPLE, 0, L"Renders the game larger and shrinks it to your screen: a cleaner, less jagged image, but it can lower fps a lot." },
     { IDC_SSFACTOR, IDC_L_SSFACTOR, L"How much larger the game renders. These are the NVIDIA DLDSR factors: 2.25x gives the cleanest image, 1.78x costs less frame rate." },
     { IDC_CH_HEALTH, 0, L"Raiden's health is kept full. Hits that kill outright, such as falling off the map, still kill." },
     { IDC_CH_FUEL, 0, L"The fuel cells (Blade Mode and Ripper Mode energy) are kept full." },
     { IDC_CH_ITEMS, 0, L"Repair Units (health) and Electrolyte packs (fuel cells) are not used up when you use them. Turned off, they are used up again." },
     { IDC_PSICONS, 0, L"Shows PlayStation buttons (cross, circle, L1, OPTIONS...) instead of the Xbox ones in the game's prompts and menus. For a DualSense or DualShock played through Steam Input. Takes effect the next time the game starts." },
     { IDC_VERTPLUS, 0, L"Keeps the picture from looking zoomed in on screens that are not 16:9: taller screens get more view above and below, wider screens more at the sides. Also keeps the 3D HUD layer at the right size." },
+    { IDC_HUDASPECT, 0, L"On screens that are not 16:9, keeps the HUD and the menus in their original shape in the middle of the screen instead of stretching them." },
+    { IDC_SHAKE, IDC_L_SHAKE, L"How much the camera shakes from hits and explosions." },
     { IDC_PHOTO, 0, L"In game, F10 freezes everything, hides the HUD and lets you fly the camera to take screenshots (PrtSc with ReShade, F12 with Steam). F10 again resumes the game where it stopped." },
     { IDC_SAVE, 0, L"Save the settings to hfblade.ini." },
     { IDC_PLAY, 0, L"Save the settings and start the game through Steam." },
@@ -325,9 +327,13 @@ static void BuildLayout(HWND dlg)
     PlaceCtl(dlg, PG_DISP, IDC_RESNOTE, IX(), g_cy, IW(), S(36));
     g_cy += S(44);
     EndCard();
+    BeginCard(PG_DISP, L"HUD AND CAMERA");
+    RowToggle(dlg, dc, IDC_HUDASPECT);
+    RowCombo(dlg, dc, IDC_L_SHAKE, IDC_SHAKE, S(220), 0);
+    EndCard();
     BeginCard(PG_DISP, L"SHAPE");
-    g_shapeBox = { IX(), g_cy, IX() + IW(), g_cy + S(150) };
-    g_cy += S(154);
+    g_shapeBox = { IX(), g_cy, IX() + IW(), g_cy + S(66) };
+    g_cy += S(70);
     g_shapeCap = { IX(), g_cy, IX() + IW(), g_cy + S(20) };
     g_cy += S(30);
     EndCard();
@@ -940,7 +946,7 @@ static void ApplyWindowTheme(HWND dlg)
     auto setMode = ux ? reinterpret_cast<SetPreferredAppModeFn>(GetProcAddress(ux, MAKEINTRESOURCEA(135))) : nullptr;
     auto allow = ux ? reinterpret_cast<AllowDarkFn>(GetProcAddress(ux, MAKEINTRESOURCEA(133))) : nullptr;
     if (setMode) setMode(2);   // ForceDark (undocumented, used widely for dark scrollbars)
-    const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_RES, IDC_SSFACTOR };
+    const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
     for (int id : combos) {
         HWND c = GetDlgItem(dlg, id);
         SetWindowSubclass(c, ComboProc, 1, 0);
@@ -959,8 +965,8 @@ static void ApplyWindowTheme(HWND dlg)
     DwmSetWindowAttribute(dlg, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
 }
 
-static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
-static bool IsCombo(int id) { return id == IDC_FPS || id == IDC_MENUFPS || id == IDC_KEEPCUTS || id == IDC_KEEPBODIES || id == IDC_INTRO || id == IDC_RES || id == IDC_SSFACTOR; }
+static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
+static bool IsCombo(int id) { return id == IDC_FPS || id == IDC_MENUFPS || id == IDC_KEEPCUTS || id == IDC_KEEPBODIES || id == IDC_INTRO || id == IDC_RES || id == IDC_SSFACTOR || id == IDC_SHAKE; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
     HWND h = GetDlgItem(dlg, id);
@@ -1464,12 +1470,18 @@ static void Load(HWND dlg)
 
     HWND keep = GetDlgItem(dlg, IDC_KEEPCUTS);
     AddItem(keep, L"Off", 0);
-    for (int n = 1; n <= 4; ++n) { swprintf_s(buf, n == 1 ? L"%d cut" : L"%d cuts", n); AddItem(keep, buf, n); }
+    for (int n = 1; n <= 8; ++n) { swprintf_s(buf, n == 1 ? L"%d cut" : L"%d cuts", n); AddItem(keep, buf, n); }
     SelectValue(keep, ReadInt(L"Debris", L"KeepLastCuts", cfg::kKeepLastCuts));
     HWND bodies = GetDlgItem(dlg, IDC_KEEPBODIES);
     AddItem(bodies, L"Off", 0);
     for (int n = 1; n <= 8; ++n) { swprintf_s(buf, n == 1 ? L"%d kill" : L"%d kills", n); AddItem(bodies, buf, n); }
     SelectValue(bodies, ReadInt(L"Debris", L"KeepCorpses", cfg::kKeepCorpses));
+    HWND shake = GetDlgItem(dlg, IDC_SHAKE);
+    AddItem(shake, L"Full (original)", 100);
+    AddItem(shake, L"Half", 50);
+    AddItem(shake, L"Low", 25);
+    AddItem(shake, L"Off", 0);
+    SelectValue(shake, ReadInt(L"Display", L"ScreenShake", cfg::kScreenShake));
     HWND intro = GetDlgItem(dlg, IDC_INTRO);
     AddItem(intro, L"Flurry of cuts", 2);
     AddItem(intro, L"Single cut", 1);
@@ -1533,6 +1545,7 @@ static void Load(HWND dlg)
         }
         SendMessageW(res, CB_SETCURSEL, found, 0);
     }
+    SetToggle(dlg, IDC_HUDASPECT, ReadInt(L"Display", L"HudAspect", cfg::kHudAspect) != 0);
     SetToggle(dlg, IDC_VERTPLUS, ReadInt(L"Display", L"VertPlusFov", cfg::kVertPlusFov) != 0);
     SetToggle(dlg, IDC_SUPERSAMPLE, g_ssOn);
     SetToggle(dlg, IDC_PSICONS, ReadInt(L"Display", L"ButtonIcons", cfg::kButtonIcons) == 1);
@@ -1583,6 +1596,8 @@ static void Save(HWND dlg)
     WriteInt(L"Display", L"Supersample", GetToggle(dlg, IDC_SUPERSAMPLE));
     WriteInt(L"Display", L"SupersampleFactor", SelectedValue(GetDlgItem(dlg, IDC_SSFACTOR)));
     WriteInt(L"Display", L"VertPlusFov", GetToggle(dlg, IDC_VERTPLUS));
+    WriteInt(L"Display", L"HudAspect", GetToggle(dlg, IDC_HUDASPECT));
+    WriteInt(L"Display", L"ScreenShake", SelectedValue(GetDlgItem(dlg, IDC_SHAKE)));
     WriteInt(L"Display", L"ButtonIcons", GetToggle(dlg, IDC_PSICONS));
     WriteInt(L"PhotoMode", L"Enabled", GetToggle(dlg, IDC_PHOTO));
     WriteInt(L"Debris", L"KeepLastCuts", SelectedValue(GetDlgItem(dlg, IDC_KEEPCUTS)));
@@ -1705,7 +1720,7 @@ static void UpdateResInfo(HWND dlg)
     if (!g_resH) {
         wcscpy_s(buf, L"The game's own 1920x1080 (16:9). Nothing is changed.");
     } else if (g_resW > sw && g_resH > sh) {
-        wcscpy_s(buf, L"Larger than your screen: needs NVIDIA DLDSR or AMD VSR, and it can lower fps a lot.");
+        wcscpy_s(buf, L"Larger than your screen: sharper, but it can lower fps a lot.");
     } else {
         const float a = float(g_resW) / float(g_resH), base = 16.0f / 9.0f;
         wchar_t shape[16];
@@ -1716,7 +1731,7 @@ static void UpdateResInfo(HWND dlg)
         else swprintf_s(shape, L"%.2f:1", a);
         if (fabsf(a - base) < 0.01f) swprintf_s(buf, L"%s: same shape as the original, just sharper.", shape);
         else if (a < base) swprintf_s(buf, L"%s, taller than 16:9: more picture above and below (Vert+).", shape);
-        else swprintf_s(buf, L"%s, wider than 16:9: more picture at the sides (Hor+). The HUD is stretched for now.", shape);
+        else swprintf_s(buf, L"%s, wider than 16:9: more picture at the sides (Hor+).", shape);
     }
     if (GetToggle(dlg, IDC_SUPERSAMPLE)) {
         int ew, eh;
@@ -1815,16 +1830,16 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         g_valueFont = MakeFont(18, FW_SEMIBOLD, L"Segoe UI");
         g_playFont = MakeFont(14, FW_BOLD, L"Segoe UI");
         g_monoFont = MakeFont(9, FW_NORMAL, L"Consolas");
-        const int owner[] = { IDC_HFR, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE,
+        const int owner[] = { IDC_HFR, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE,
                               IDC_PHOTO, IDC_WEAPONSW, IDC_SOUND, IDC_LOGREFRESH, IDC_LOGFOLDER };
         for (int id : owner) SetWindowSubclass(GetDlgItem(dlg, id), HoverProc, 1, 0);
         for (int i = 0; i < PG_COUNT; ++i) SetWindowSubclass(GetDlgItem(dlg, IDC_NAV0 + i), HoverProc, 1, 0);
-        const int statics[] = { IDC_L_FPS, IDC_L_MENU, IDC_L_EASE, IDC_L_PIECES, IDC_L_BODIES, IDC_L_INTRO, IDC_L_RES, IDC_L_SSFACTOR, IDC_RESINFO, IDC_RESNOTE,
+        const int statics[] = { IDC_L_FPS, IDC_L_MENU, IDC_L_EASE, IDC_L_PIECES, IDC_L_BODIES, IDC_L_INTRO, IDC_L_RES, IDC_L_SSFACTOR, IDC_L_SHAKE, IDC_RESINFO, IDC_RESNOTE,
                                 IDC_PHOTOPAD, IDC_PHOTOPAD2, IDC_PHOTOKB, IDC_PHOTOKB2, IDC_HINT, IDC_WARN };
         for (int id : statics) SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_EASEVAL, WM_SETFONT, (WPARAM)g_btnFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_LOGVIEW, WM_SETFONT, (WPARAM)g_monoFont, FALSE);
-        const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_RES, IDC_SSFACTOR };
+        const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
         for (int id : combos) {
             SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
             SendDlgItemMessageW(dlg, id, CB_SETITEMHEIGHT, (WPARAM)-1, S(20));
