@@ -740,6 +740,14 @@ Player report: at 360 fps one tap in the chapter menu moved 2-3 steps; at 120 fp
   120. `0x009bcab2` does the same with 20. Both calls now count only on the original-rate tick. The other 51
   callers of `0x00ca8620` are unchanged.
 
+- **Keyboard (2026-12-08).** Holding a key still scrolled the title menu far too fast at 120 fps. The
+  DirectInput keyboard is read at `0x00dd96b3` into `0x01dd06f8` (256 bytes); `0x00dda710` maps keys to a
+  bitmask and `0x00dda500` builds its trigger, release and repeat masks, with its own frame counter
+  `+0x78` against a delay `[0x018cd830]` = 10 and an interval `[0x018cd834]` = 3. **Patch:** `0x00dda5fb`
+  (`FF 40 78 8B 48 78`) counts only on the original-rate tick like the others; without a tick it jumps to
+  the epilogue `0x00dda63f`, where the repeat masks already equal the trigger masks. (`0x00dd9940` is an
+  unreferenced copy of `0x00dda210`.)
+
 ## 20. 240–360 fps
 
 - **Range and presets.** `kMaxFps` is now 360. The presets are 60, 90, 120, 144, 165, 240 and 360.
