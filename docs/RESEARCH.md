@@ -990,3 +990,5 @@ presents to the requested refresh rate; Windows switches the screen to it). Wind
 limiter set the frame rate. The fix writes the desktop's refresh rate into the init at `0x00f982c8`, NOPs
 the two mode-table writes, and sets the interval to `IMMEDIATE` (or keeps `ONE` with `FullscreenVSync=1`).
 The fullscreen back buffer is the desktop size (section 11), so the desktop's refresh rate is a valid mode.
+With display scaling the game can be told a smaller size; if the screen does not list that size at the desktop's
+rate, the refresh rate stays as the game sets it and only the interval changes.

@@ -139,7 +139,7 @@ automatically on first start.
   (`[Launcher] Sound`). No game sounds ship with this project.
 - **Launcher.** `hfblade-launcher.exe` edits `hfblade.ini`. A sidebar switches between these pages:
   - **Play:** a summary and Save & Play;
-  - **Gameplay:** FPS preset (60 to 360), menu FPS, the fixes, QTE ease, debris and bodies;
+  - **Gameplay:** FPS preset (60 to 360), menu FPS, VSync, the fixes, QTE ease, debris and bodies;
   - **Display:** render size, FOV and supersampling. Supersampling (on/off, factor 1.78x or 2.25x)
     renders the game larger than the render size and shrinks it to the screen, for a cleaner image.
     NVIDIA DLDSR or AMD VSR is no longer needed for it. It can lower fps a lot (in one test, 2.25x
@@ -157,7 +157,7 @@ automatically on first start.
   - **F8** switches to the next FPS preset and saves it to the ini;
   - **F9** toggles between the mod and the original 60/30 fps.
 - **Debris** (`[Debris] KeepLastCuts`, default 2, up to 16): the pieces of your last N cuts stay on the ground
-  instead of exploding and vanishing. Older cuts are cleaned up normally.
+  instead of exploding and vanishing, also when the camera looks away. Older cuts are cleaned up normally.
 - **Bodies** (`[Debris] KeepCorpses`, default 3): the bodies of the last N killed enemies stay on the
   ground. So far this covers the common cyborg soldiers and one other enemy type.
   "Kill all enemies" objectives complete as soon as the last enemy is dead, even if bodies or pieces
@@ -165,10 +165,10 @@ automatically on first start.
   game.
 - **Photo mode** (`[PhotoMode]`): see [Photo mode](#photo-mode).
 - Any other `TargetFPS` from 60 to 360 can be set in the ini. The launcher shows it as "Custom".
-- Above 165 fps you need a matching display (or V-Sync off) and a fast CPU: the limiter mostly spins at
-  240–360 fps.
+- Above 165 fps you need a fast CPU: the limiter mostly spins at 240–360 fps.
 
-To actually reach 120 fps you need a 120 Hz+ display, or V-Sync turned off (for example in dgVoodoo).
+To see 120 fps you need a 120 Hz+ display. The frame rate can only go above your screen's refresh rate with V-Sync
+off, which is the default (`FullscreenVSync=0`); check that dgVoodoo or the graphics driver does not force it on.
 With `LogStats=1`, `hfblade.log` reports fps and the multiplier every 600 frames. At 120 fps the
 multiplier should be about 0.5.
 
@@ -256,6 +256,8 @@ METAL GEAR RISING: REVENGEANCE is a trademark of Konami Digital Entertainment. T
 affiliated with or endorsed by Konami or PlatinumGames.
 
 ## Credits
+
+[guidocella](https://github.com/guidocella): fullscreen above 60 fps, keyboard menu repeat and the Linux build.
 
 The launcher icon (`src/launcher/launcher.ico`) is a Raiden drawing by Tunahan, released with this
 project under the same license.

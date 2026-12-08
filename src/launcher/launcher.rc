@@ -76,6 +76,7 @@ BEGIN
     LTEXT           "Menu FPS", IDC_L_MENU, 0, 0, 10, 10, LBL
     COMBOBOX        IDC_MENUFPS, 0, 0, 10, 10, CB_STYLE
     CONTROL         "High frame rate patches", IDC_HFR, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "VSync in fullscreen", IDC_VSYNC, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Button-mash QTE fix", IDC_QTE, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Blade Mode fix", IDC_BLADE, "Button", BTN, 0, 0, 10, 10
     LTEXT           "QTE ease", IDC_L_EASE, 0, 0, 10, 10, LBL

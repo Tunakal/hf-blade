@@ -51,3 +51,4 @@
 #define IDC_LOGVIEW    1072
 #define IDC_LOGREFRESH 1073
 #define IDC_LOGFOLDER  1074
+#define IDC_VSYNC      1075

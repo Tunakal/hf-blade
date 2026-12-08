@@ -66,6 +66,7 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "Vanish0030": (0xB67710, bytes.fromhex("D9EE5683EC08")),
          "RepeatPad": (0xDDAE35, bytes.fromhex("FF412C8B412C")),
          "RepeatKb": (0xDDA23F, bytes.fromhex("FF402C8B482C")),
+         "RepeatDiKb": (0xDDA5FB, bytes.fromhex("FF40788B4878")),
          "MenuHold0": (0x99495C, bytes.fromhex("E8BF3C3100")),
          "MenuHold1": (0x9BCAB2, bytes.fromhex("E869BB2E00")),
          "ChMaxHp": (0xB7C980, bytes.fromhex("56578BF1")),
@@ -83,6 +84,9 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "HitTime": (0xC23957, bytes.fromhex("4889869C00000085C0")),
          "CombatSet": (0xC4D1A0, bytes.fromhex("837C2404005 68BF1".replace(" ",""))),
          "DropTarget": (0xB2E550, bytes.fromhex("56578BF98D8F94100000"))}
+# Fullscreen present parameters: opcode, relocated operand, immediate
+FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIntervalInit", 0xF982D2, "C705", 0x1F2061C, "01000000"),
+              ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""))
 RATE_CALLS = (0x5CC9B8, 0x5CD009, 0x5CD063, 0x5CD1DE, 0x5CD35E, 0x5CD4DF, 0x5CD64E, 0x5CD7CE, 0x5CDDE8,
               0x5CDF77, 0x5CE193, 0x5CE67E, 0x5CE7FE, 0x5CE97D, 0x5CEBFD, 0x8CE295, 0xAE44C7)
 CORPSE_CALLS = {0x940417: 0x5D8210, 0x5DDD26: 0x9FDDE0, 0x5DE049: 0x9FDDE0, 0x5DE6F2: 0x9FDDE0, 0x5E6831: 0x9FDDE0,
@@ -194,6 +198,10 @@ try:
     print("Em0600Ctor %s (expect C706 %08X) %s" % (p.hex(" "), want, "OK" if good else "MISMATCH"))
     ok &= good
     ok &= check_hud_aspect(pi.hProcess, delta)
+    for name, va, head, operand0, tail in FULLSCREEN:
+        want = bytes.fromhex(head) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF) + bytes.fromhex(tail)
+        got = read(pi.hProcess, va + delta, len(want))
+        print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
     p = read(pi.hProcess, 0xF9B776 + delta, 9)   # display mode selection: CMP [ECX*4 + flags], EBX; JE
     want = (0x01F20668 + delta) & 0xFFFFFFFF
     good = p[:3] == bytes.fromhex("391C8D") and struct.unpack("<I", p[3:7])[0] == want and p[7:] == bytes.fromhex("744F")

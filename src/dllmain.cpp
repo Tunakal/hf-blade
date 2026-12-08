@@ -567,6 +567,19 @@ static const uintptr_t VA_FS_REFRESH_PICK1 = 0x00F9B7C5; // MOV [pp.FullScreen_R
 static const uintptr_t VA_FS_REFRESH_PICK2 = 0x00F9B876; // MOV [pp.FullScreen_RefreshRateInHz], ECX (mode table)
 static const uintptr_t VA_FS_PARAMS        = 0x01F205E8; // fullscreen D3DPRESENT_PARAMETERS
 
+// The back buffer is the size Windows reports to the game, which display scaling can make smaller than the
+// real mode. A size and rate the screen does not have would stop the game from starting.
+static bool ScreenHasMode(const DEVMODEA& current)
+{
+    const DWORD w = DWORD(GetSystemMetrics(SM_CXSCREEN)), h = DWORD(GetSystemMetrics(SM_CYSCREEN));
+    if (current.dmPelsWidth == w && current.dmPelsHeight == h) return true;
+    DEVMODEA dm = {};
+    dm.dmSize = sizeof dm;
+    for (DWORD i = 0; EnumDisplaySettingsA(nullptr, i, &dm); ++i)
+        if (dm.dmPelsWidth == w && dm.dmPelsHeight == h && dm.dmDisplayFrequency == current.dmDisplayFrequency) return true;
+    return false;
+}
+
 static void InstallFullscreenRate(const char* ini)
 {
     const uint32_t refreshVa = uint32_t(VA_FS_PARAMS + 0x30 + g_delta), intervalVa = uint32_t(VA_FS_PARAMS + 0x34 + g_delta);
@@ -593,16 +606,21 @@ static void InstallFullscreenRate(const char* ini)
     const uint32_t hz = dm.dmDisplayFrequency;
     const bool vsync = GetPrivateProfileIntA("Display", "FullscreenVSync", cfg::kFullscreenVSync, ini) != 0;
     const uint32_t interval = vsync ? 1u : 0x80000000u;   // D3DPRESENT_INTERVAL_ONE / _IMMEDIATE
-    memcpy(refreshInit + 6, &hz, 4);
+    uint32_t* pp = At<uint32_t>(VA_FS_PARAMS);
     memcpy(intervalInit + 6, &interval, 4);
-    WriteBytes(VA_FS_REFRESH_INIT, refreshInit, sizeof refreshInit);
     WriteBytes(VA_FS_INTERVAL_INIT, intervalInit, sizeof intervalInit);
+    if (!ScreenHasMode(dm)) {
+        if (pp[12]) pp[13] = interval;
+        Log("Fullscreen: the screen does not list the game's size at %u Hz; refresh rate unchanged, vsync %s.", hz, vsync ? "on" : "off");
+        return;
+    }
+    memcpy(refreshInit + 6, &hz, 4);
+    WriteBytes(VA_FS_REFRESH_INIT, refreshInit, sizeof refreshInit);
     memset(pick1, 0x90, sizeof pick1);
     memset(pick2, 0x90, sizeof pick2);
     WriteBytes(VA_FS_REFRESH_PICK1, pick1, sizeof pick1);
     WriteBytes(VA_FS_REFRESH_PICK2, pick2, sizeof pick2);
     // The struct may already be filled if this runs late; set it too.
-    uint32_t* pp = At<uint32_t>(VA_FS_PARAMS);
     if (pp[12]) { pp[12] = hz; pp[13] = interval; }
     Log("Fullscreen: %u Hz, %s.", hz, vsync ? "vsync on (frame rate capped at the refresh rate)" : "vsync off (the frame limiter paces, as in windowed mode)");
 }

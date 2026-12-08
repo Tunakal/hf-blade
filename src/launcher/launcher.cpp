@@ -156,6 +156,7 @@ static const Tip kTips[] = {
     { IDC_FPS, IDC_L_FPS, L"Frame rate during gameplay. The original game is locked to 60. The mod keeps movement, QTEs and Blade Mode at real-time speed. F8 cycles the presets in game." },
     { IDC_MENUFPS, IDC_L_MENU, L"Frame rate for menus and the scenes the game runs in its 30 fps mode." },
     { IDC_HFR, 0, L"Turns all frame-rate patches on or off. In game, F9 switches between the mod and the original 60 fps." },
+    { IDC_VSYNC, 0, L"Stops screen tearing, but the frame rate cannot go above your screen's refresh rate. Takes effect the next time the game starts." },
     { IDC_QTE, 0, L"At high frame rates button-mash QTEs (e.g. Sundowner's shield) would need twice the presses. This keeps them at real-time speed." },
     { IDC_WEAPONSW, 0, L"In game, D-pad down switches the unique (heavy attack) weapon to the next one you own, without opening the weapon menu. Experimental: switching right after a boss-weapon attack (for example with L'Etranger) can crash the game." },
     { IDC_BLADE, 0, L"Keeps Blade Mode slow motion and its synced animations at real-time speed at high frame rates." },
@@ -298,6 +299,7 @@ static void BuildLayout(HWND dlg)
     RowCombo(dlg, dc, IDC_L_FPS, IDC_FPS, S(220), 0);
     RowCombo(dlg, dc, IDC_L_MENU, IDC_MENUFPS, S(220), 0);
     RowToggle(dlg, dc, IDC_HFR);
+    RowToggle(dlg, dc, IDC_VSYNC);
     EndCard();
     BeginCard(PG_GAME, L"FIXES");
     RowToggle(dlg, dc, IDC_QTE);
@@ -965,7 +967,7 @@ static void ApplyWindowTheme(HWND dlg)
     DwmSetWindowAttribute(dlg, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
 }
 
-static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
+static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
 static bool IsCombo(int id) { return id == IDC_FPS || id == IDC_MENUFPS || id == IDC_KEEPCUTS || id == IDC_KEEPBODIES || id == IDC_INTRO || id == IDC_RES || id == IDC_SSFACTOR || id == IDC_SHAKE; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
@@ -1545,6 +1547,7 @@ static void Load(HWND dlg)
         }
         SendMessageW(res, CB_SETCURSEL, found, 0);
     }
+    SetToggle(dlg, IDC_VSYNC, ReadInt(L"Display", L"FullscreenVSync", cfg::kFullscreenVSync) != 0);
     SetToggle(dlg, IDC_HUDASPECT, ReadInt(L"Display", L"HudAspect", cfg::kHudAspect) != 0);
     SetToggle(dlg, IDC_VERTPLUS, ReadInt(L"Display", L"VertPlusFov", cfg::kVertPlusFov) != 0);
     SetToggle(dlg, IDC_SUPERSAMPLE, g_ssOn);
@@ -1596,6 +1599,7 @@ static void Save(HWND dlg)
     WriteInt(L"Display", L"Supersample", GetToggle(dlg, IDC_SUPERSAMPLE));
     WriteInt(L"Display", L"SupersampleFactor", SelectedValue(GetDlgItem(dlg, IDC_SSFACTOR)));
     WriteInt(L"Display", L"VertPlusFov", GetToggle(dlg, IDC_VERTPLUS));
+    WriteInt(L"Display", L"FullscreenVSync", GetToggle(dlg, IDC_VSYNC));
     WriteInt(L"Display", L"HudAspect", GetToggle(dlg, IDC_HUDASPECT));
     WriteInt(L"Display", L"ScreenShake", SelectedValue(GetDlgItem(dlg, IDC_SHAKE)));
     WriteInt(L"Display", L"ButtonIcons", GetToggle(dlg, IDC_PSICONS));
@@ -1830,7 +1834,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         g_valueFont = MakeFont(18, FW_SEMIBOLD, L"Segoe UI");
         g_playFont = MakeFont(14, FW_BOLD, L"Segoe UI");
         g_monoFont = MakeFont(9, FW_NORMAL, L"Consolas");
-        const int owner[] = { IDC_HFR, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE,
+        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE,
                               IDC_PHOTO, IDC_WEAPONSW, IDC_SOUND, IDC_LOGREFRESH, IDC_LOGFOLDER };
         for (int id : owner) SetWindowSubclass(GetDlgItem(dlg, id), HoverProc, 1, 0);
         for (int i = 0; i < PG_COUNT; ++i) SetWindowSubclass(GetDlgItem(dlg, IDC_NAV0 + i), HoverProc, 1, 0);

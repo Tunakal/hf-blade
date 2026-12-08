@@ -3,8 +3,8 @@
 #pragma once
 
 #define HFB_VERSION_MAJOR 0
-#define HFB_VERSION_MINOR 1
-#define HFB_VERSION_PATCH 4
+#define HFB_VERSION_MINOR 2
+#define HFB_VERSION_PATCH 0
 
 #define HFB_STR2(x) #x
 #define HFB_STR(x) HFB_STR2(x)
