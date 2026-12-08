@@ -37,6 +37,7 @@ static const int kWidth        = 0;     // [Display] Width  (render size for the
 static const int kHeight       = -1;    // [Display] Height: -1 = the primary screen's resolution, 0 = off (older configs: Height1920)
 static const int kVertPlusFov  = 1;     // [Display] VertPlusFov
 static const int kButtonIcons  = 0;     // [Display] ButtonIcons: 0 = Xbox (game), 1 = PlayStation
+static const int kFullscreenVSync = 0;  // [Display] FullscreenVSync: 0 = the limiter paces (as windowed), 1 = vsync at the screen rate
 static const int kKeepLastCuts = 2;     // [Debris] KeepLastCuts, 0 = off, max 16
 static const int kKeepCorpses  = 3;     // [Debris] KeepCorpses, 0 = off, max 8
 static const int kKeepGekko    = 0;     // [Debris] KeepGekko: 1 = keep GEKKO bodies and pieces too
