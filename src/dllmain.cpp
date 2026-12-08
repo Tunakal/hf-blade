@@ -812,11 +812,29 @@ static const uintptr_t VA_REPEAT_PAD     = 0x00DDAE35;   // INC [ECX+0x2C]; MOV 
 static const uintptr_t VA_REPEAT_PAD_SKIP = 0x00DDAE5B;  // epilogue (repeat mask stays = trigger)
 static const uintptr_t VA_REPEAT_KB      = 0x00DDA23F;   // INC [EAX+0x2C]; MOV ECX,[EAX+0x2C]
 static const uintptr_t VA_REPEAT_KB_SKIP = 0x00DDA267;   // POP EDI; POP ESI; RET (EBX not pushed yet)
+// The DirectInput keyboard (0xdda710 builds the key mask, 0xdda500 the trigger/repeat masks) has its own
+// counter [EAX+0x78] against a delay [0x18cd830] = 10 and an interval [0x18cd834] = 3 frames.
+static const uintptr_t VA_REPEAT_DIKB      = 0x00DDA5FB;   // INC [EAX+0x78]; MOV ECX,[EAX+0x78]
+static const uintptr_t VA_REPEAT_DIKB_SKIP = 0x00DDA63F;   // POP EDI; POP ESI; POP EBX; RET (repeat = trigger)
+static const uint8_t kRepeatDiKbOrig[] = { 0xFF, 0x40, 0x78, 0x8B, 0x48, 0x78 };
 static const uint8_t kRepeatPadOrig[] = { 0xFF, 0x41, 0x2C, 0x8B, 0x41, 0x2C };
 static const uint8_t kRepeatKbOrig[]  = { 0xFF, 0x40, 0x2C, 0x8B, 0x48, 0x2C };
 extern "C" {
     volatile LONG g_repeatTick = 1;
     uintptr_t g_repPadCont = 0, g_repPadSkip = 0, g_repKbCont = 0, g_repKbSkip = 0;
+    uintptr_t g_repDiKbCont = 0, g_repDiKbSkip = 0;
+}
+extern "C" __declspec(naked) void RepeatDiKbHook()
+{
+    __asm {
+        cmp   dword ptr [g_repeatTick], 0
+        je    skip
+        inc   dword ptr [eax + 0x78]
+        mov   ecx, dword ptr [eax + 0x78]
+        jmp   dword ptr [g_repDiKbCont]
+    skip:
+        jmp   dword ptr [g_repDiKbSkip]
+    }
 }
 extern "C" __declspec(naked) void RepeatPadHook()
 {
@@ -883,6 +901,11 @@ static void InstallInputRepeat()
     g_repKbSkip  = VA_REPEAT_KB_SKIP + g_delta;
     WriteJmp(VA_REPEAT_PAD, &RepeatPadHook, sizeof kRepeatPadOrig);
     WriteJmp(VA_REPEAT_KB, &RepeatKbHook, sizeof kRepeatKbOrig);
+    if (Matches("RepeatDiKb", VA_REPEAT_DIKB, kRepeatDiKbOrig, sizeof kRepeatDiKbOrig)) {
+        g_repDiKbCont = VA_REPEAT_DIKB + g_delta + sizeof kRepeatDiKbOrig;
+        g_repDiKbSkip = VA_REPEAT_DIKB_SKIP + g_delta;
+        WriteJmp(VA_REPEAT_DIKB, &RepeatDiKbHook, sizeof kRepeatDiKbOrig);
+    } else Log("Input repeat: keyboard repeat not recognised; held keys repeat faster above the original rate.");
     Log("Input repeat: menu auto-repeat runs at the original rate.");
     if (!Matches("MenuHold0", VA_MENU_HOLD[0], kMenuHoldOrig[0], 5) ||
         !Matches("MenuHold1", VA_MENU_HOLD[1], kMenuHoldOrig[1], 5)) {
