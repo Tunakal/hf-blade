@@ -32,6 +32,10 @@ The mod is a `dinput8.dll` proxy. It loads alongside dgVoodoo and ReShade withou
    120 fps.
 2. **Frame limiter.** The game's Sleep-based 30/60 limiter is replaced with a QPC deadline limiter that
    spins for the last ~1.5 ms. Scenes the game runs at 30 fps stay at 30 fps.
+   In fullscreen the game asks for a 60 Hz mode with vsync, which held it at 60 fps whatever
+   `TargetFPS` was; the mod requests the screen's own refresh rate instead and, by default, turns vsync
+   off so the limiter paces the game as in windowed mode (`[Display] FullscreenVSync=1` keeps vsync at
+   the screen's refresh rate).
 
 3. **16:10, wide and ultrawide (`[Display] Width`/`Height`).** The in-game "1920x1080" option is
    rendered at your screen's resolution by default, or at a size you choose, with no black bars. Examples: 1920×1200, 2560×1080, 3440×1440,

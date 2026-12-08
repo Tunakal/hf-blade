@@ -554,6 +554,60 @@ static void InstallDisplay(const char* ini)
 }
 
 // ---------------------------------------------------------------------------
+// Fullscreen refresh rate. The game keeps two D3DPRESENT_PARAMETERS: windowed (0x1F20620) presents with
+// D3DPRESENT_INTERVAL_IMMEDIATE, fullscreen (0x1F205E8) with FullScreen_RefreshRateInHz = 60 and
+// D3DPRESENT_INTERVAL_ONE. Both CreateDevice and Reset read them as they are, so in fullscreen the screen
+// is switched to 60 Hz (or DXVK caps presents to the requested 60 Hz) and vsync holds the game at 60 fps
+// whatever TargetFPS is. The fullscreen back buffer is always the desktop size, so the desktop's own
+// refresh rate is a valid mode for it.
+// ---------------------------------------------------------------------------
+static const uintptr_t VA_FS_REFRESH_INIT  = 0x00F982C8; // MOV [pp.FullScreen_RefreshRateInHz], 60
+static const uintptr_t VA_FS_INTERVAL_INIT = 0x00F982D2; // MOV [pp.PresentationInterval], 1
+static const uintptr_t VA_FS_REFRESH_PICK1 = 0x00F9B7C5; // MOV [pp.FullScreen_RefreshRateInHz], EAX (mode table)
+static const uintptr_t VA_FS_REFRESH_PICK2 = 0x00F9B876; // MOV [pp.FullScreen_RefreshRateInHz], ECX (mode table)
+static const uintptr_t VA_FS_PARAMS        = 0x01F205E8; // fullscreen D3DPRESENT_PARAMETERS
+
+static void InstallFullscreenRate(const char* ini)
+{
+    const uint32_t refreshVa = uint32_t(VA_FS_PARAMS + 0x30 + g_delta), intervalVa = uint32_t(VA_FS_PARAMS + 0x34 + g_delta);
+    uint8_t refreshInit[10] = { 0xC7, 0x05 }, intervalInit[10] = { 0xC7, 0x05 };
+    uint8_t pick1[5] = { 0xA3 }, pick2[6] = { 0x89, 0x0D };
+    memcpy(refreshInit + 2, &refreshVa, 4);
+    refreshInit[6] = 60;
+    memcpy(intervalInit + 2, &intervalVa, 4);
+    intervalInit[6] = 1;
+    memcpy(pick1 + 1, &refreshVa, 4);
+    memcpy(pick2 + 2, &refreshVa, 4);
+    bool ok = Matches("FsRefreshInit", VA_FS_REFRESH_INIT, refreshInit, sizeof refreshInit);
+    ok &= Matches("FsIntervalInit", VA_FS_INTERVAL_INIT, intervalInit, sizeof intervalInit);
+    ok &= Matches("FsRefreshPick1", VA_FS_REFRESH_PICK1, pick1, sizeof pick1);
+    ok &= Matches("FsRefreshPick2", VA_FS_REFRESH_PICK2, pick2, sizeof pick2);
+    if (!ok) { Log("Fullscreen: signatures do not match; fullscreen stays at 60 Hz with vsync."); return; }
+
+    DEVMODEA dm = {};
+    dm.dmSize = sizeof dm;
+    if (!EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &dm) || dm.dmDisplayFrequency <= 1) {
+        Log("Fullscreen: screen refresh rate unknown; fullscreen stays at 60 Hz with vsync.");
+        return;
+    }
+    const uint32_t hz = dm.dmDisplayFrequency;
+    const bool vsync = GetPrivateProfileIntA("Display", "FullscreenVSync", cfg::kFullscreenVSync, ini) != 0;
+    const uint32_t interval = vsync ? 1u : 0x80000000u;   // D3DPRESENT_INTERVAL_ONE / _IMMEDIATE
+    memcpy(refreshInit + 6, &hz, 4);
+    memcpy(intervalInit + 6, &interval, 4);
+    WriteBytes(VA_FS_REFRESH_INIT, refreshInit, sizeof refreshInit);
+    WriteBytes(VA_FS_INTERVAL_INIT, intervalInit, sizeof intervalInit);
+    memset(pick1, 0x90, sizeof pick1);
+    memset(pick2, 0x90, sizeof pick2);
+    WriteBytes(VA_FS_REFRESH_PICK1, pick1, sizeof pick1);
+    WriteBytes(VA_FS_REFRESH_PICK2, pick2, sizeof pick2);
+    // The struct may already be filled if this runs late; set it too.
+    uint32_t* pp = At<uint32_t>(VA_FS_PARAMS);
+    if (pp[12]) { pp[12] = hz; pp[13] = interval; }
+    Log("Fullscreen: %u Hz, %s.", hz, vsync ? "vsync on (frame rate capped at the refresh rate)" : "vsync off (the frame limiter paces, as in windowed mode)");
+}
+
+// ---------------------------------------------------------------------------
 // Hook 1: frame-multiplier lower clamp (1.0 -> 60 / TargetFPS)
 // Replaces "FLD1; FCOM [ESI+0x7C]" with "FLD [g_minMult]; FCOM [ESI+0x7C]".
 // Stack depth and flags are identical, so the original compare/branch logic continues unchanged.
@@ -2128,6 +2182,7 @@ static void Install()
     if (!GetPrivateProfileIntA("General", "Enabled", 1, ini)) { Log("Disabled in %s.", cfg::kIniName); return; }
 
     InstallDisplay(ini);
+    InstallFullscreenRate(ini);
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
     InstallDebris(ini);

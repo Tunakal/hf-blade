@@ -955,3 +955,21 @@ Notes on the upscalers and frame generation (research not started; to check befo
 2. If any of these are wrong, find code that steps per frame without reading `0x01be942c`.
 3. Trace the consumers of the three `*FrameRateType` parameters.
 4. Fix float time precision: rebase `0x00df81d0`, or hook `0x00e03970` and measure with a double QPC.
+
+## Fullscreen refresh rate (2026-12-08)
+
+The game keeps two `D3DPRESENT_PARAMETERS`; `0x00f982e0` returns the one in use (`0x018ce9bc` = 1 means
+windowed). `0x00f98250` fills the fullscreen one at `0x01f205e8`. Both CreateDevice (`0x00f9ba66`) and Reset
+(`0x00f9d119`) read them as they are.
+
+| Field | Windowed `0x01f20620` | Fullscreen `0x01f205e8` |
+|---|---|---|
+| `FullScreen_RefreshRateInHz` (+0x30) | 0 | 60 (`0x00f982c8`), then the refresh rate of the mode-table entry (`0x00f9b7c5`, `0x00f9b876`) |
+| `PresentationInterval` (+0x34) | `IMMEDIATE` (`0x00f98242`) | `ONE` (`0x00f982d2`) |
+
+The mode enumeration `0x00f9b6a0` keeps the refresh rate of the last enumerated mode with the entry's size,
+which was 60 on a 165 Hz screen. So fullscreen ran at a 60 Hz mode with vsync, capped at 60 fps (DXVK caps
+presents to the requested refresh rate; Windows switches the screen to it). Windowed has no vsync, so the
+limiter set the frame rate. The fix writes the desktop's refresh rate into the init at `0x00f982c8`, NOPs
+the two mode-table writes, and sets the interval to `IMMEDIATE` (or keeps `ONE` with `FullscreenVSync=1`).
+The fullscreen back buffer is the desktop size (section 11), so the desktop's refresh rate is a valid mode.
