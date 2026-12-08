@@ -85,6 +85,9 @@ memory. Game files are never modified.
 You need Visual Studio 2022 with the C++ x86 tools. Run `build.bat`. The outputs are
 `build\dinput8.dll` (the mod) and `build\hfblade-launcher.exe` (an optional settings launcher).
 
+On Linux, `./build.sh` builds `build/dinput8.dll` (not the launcher) with clang-cl, lld-link and Wine's
+headers and import libraries.
+
 ## Install / uninstall
 
 1. Download `HF-Blade-<version>.zip` from the [Releases](https://github.com/Tunakal/hf-blade/releases)
