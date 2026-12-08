@@ -1621,39 +1621,11 @@ static bool GroupInEvents(uint32_t group)
     return false;
 }
 
-// The manager has 12 group slots, and a kept group never explodes, so it would hold its slot. With all 12 taken,
-// newly cut enemies get none, and the zandatsu code looks its target up there. When more than
-// 6 are in use, a kept slot is emptied without deleting its pieces; those then fade out on their own when released.
-static const uintptr_t VA_DEBRIS_MGR        = 0x01B36A60;   // slots at +0x40, 0xB0 bytes each
-static const uintptr_t VA_DEBRIS_SLOT_RESET = 0x00941D30;   // thiscall (slot)
-static const uint8_t   kDebrisSlotResetOrig[] = { 0x83, 0xEC, 0x0C, 0x53, 0x55, 0x56, 0x8B, 0xF1 };
-static bool g_debrisSlotReset = false;
-
-static void FreeSlotIfCrowded(uint8_t* slot)   // slot +0x10: list { vtable, data, count }, +0x88: its lock
-{
-    if (!g_debrisSlotReset) return;
-    int used = 0;
-    for (int i = 0; i < 12; ++i) {
-        const uint8_t* list = *reinterpret_cast<uint8_t**>(At<uint8_t>(VA_DEBRIS_MGR) + 0x40 + i * 0xB0 + 0x10);
-        if (list && *reinterpret_cast<const uint32_t*>(list + 8)) ++used;
-    }
-    if (used <= 6) return;
-    CRITICAL_SECTION* lock = *reinterpret_cast<uint32_t*>(slot + 0xA0) ? reinterpret_cast<CRITICAL_SECTION*>(slot + 0x88) : nullptr;
-    if (lock) EnterCriticalSection(lock);
-    if (g_logDebris) Log("debris: slot of group 0x%08X freed (%d in use)", *reinterpret_cast<uint32_t*>(slot + 0x14), used);
-    *reinterpret_cast<uint32_t*>(*reinterpret_cast<uint8_t**>(slot + 0x10) + 8) = 0;
-    typedef void(__thiscall* Fn)(void*);
-    reinterpret_cast<Fn>(VA_DEBRIS_SLOT_RESET + g_delta)(slot);
-    if (lock) LeaveCriticalSection(lock);
-}
-
 // A group is about to explode. Returns 1 if it belongs to one of the last N cuts.
 extern "C" int __cdecl DebrisGroupProtected(uint8_t* slot)
 {
     const uint32_t group = *reinterpret_cast<uint32_t*>(slot + 0x14);
-    if (group == 0 || !GroupInEvents(group)) return 0;
-    FreeSlotIfCrowded(slot);
-    return 1;
+    return group != 0 && GroupInEvents(group);
 }
 
 extern "C" int __cdecl DebrisIsProtected(void* piece)
@@ -1765,6 +1737,127 @@ extern "C" __declspec(naked) void DebrisReduceHook()
     }
 }
 
+// What else deletes pieces, kept ones too. All are calls with ECX = piece; kept pieces are skipped.
+//  - Out of view: Blade Mode clears every grouped piece the camera does not see (0x9403a0), and the pieces'
+//    own updates delete them when no view shows them.
+//  - The manager clears a group with a cut-off enemy part after 60 frames (0x93ed00).
+static const uintptr_t VA_OBJ_DELETE   = 0x009FDDE0;   // thiscall (), also behind the JMP at 0x5d8210
+static const uintptr_t VA_DEBRIS_KILL  = 0x005D8210;
+static const struct { uintptr_t va, target; } kDebrisDeletes[] = {
+    { 0x00940417, VA_DEBRIS_KILL }, { 0x005DDD26, VA_OBJ_DELETE }, { 0x005DE049, VA_OBJ_DELETE },
+    { 0x005DE6F2, VA_OBJ_DELETE }, { 0x005E6831, VA_OBJ_DELETE }, { 0x0093EE1C, VA_OBJ_DELETE },
+};
+extern "C" { uintptr_t g_objDelete = 0; }
+extern "C" int __cdecl DebrisKeepPiece(uint8_t* piece)
+{
+    static int skipped = 0;
+    static int64_t lastLog = 0;
+    DebrisGuard guard;
+    if (IsZanGroupLocked(*reinterpret_cast<uint32_t*>(piece + 0x83C))) return 0;
+    bool kept = false;
+    for (int k = 0; k < g_evCount && !kept; ++k) {
+        const DebrisEvent& e = g_events[(g_evNewest - k + _countof(g_events)) % _countof(g_events)];
+        kept = Contains(e.pieces, e.n, piece);
+    }
+    if (!kept) return 0;
+    ++skipped;
+    const int64_t now = Now();
+    if (g_logDebris && now - lastLog > g_freq.QuadPart) {
+        Log("debris: %d deletion(s) of kept pieces skipped", skipped);
+        lastLog = now;
+        skipped = 0;
+    }
+    return 1;
+}
+extern "C" __declspec(naked) void DebrisDeleteHook()
+{
+    __asm {
+        push  ecx
+        push  ecx
+        call  DebrisKeepPiece
+        add   esp, 4
+        pop   ecx
+        test  eax, eax
+        jnz   keep
+        jmp   dword ptr [g_objDelete]
+    keep:
+        ret
+    }
+}
+
+// When a cyborg's (Em0010) body vanishes it deletes its whole group, so kept pieces would go with it.
+static const uintptr_t VA_VANISH_DEBRIS = 0x00940450;   // thiscall (mgr; group)
+static const uintptr_t VA_VANISH_CALL   = 0x00B3479F;
+static void __fastcall VanishDebrisHook(void* mgr, void*, uint32_t group)
+{
+    if (group != 0 && !DebrisIsZandatsuGroup(group) && GroupInEvents(group)) {
+        if (g_logDebris) Log("debris: group 0x%08X kept, its body vanished", group);
+        return;
+    }
+    typedef void(__thiscall* Fn)(void*, uint32_t);
+    reinterpret_cast<Fn>(VA_VANISH_DEBRIS + g_delta)(mgr, group);
+}
+
+// The manager has 12 group slots, and a kept group holds its slot. With all 12 taken, newly cut enemies get none,
+// and the zandatsu code looks its target up there. With more than 8 in use, the slot of the oldest kept group is
+// emptied (one per frame, before the manager's update). Its pieces stay.
+static const uintptr_t VA_DEBRIS_MGR_UPDATE = 0x00943660;   // thiscall (mgr), slots at mgr+0x40, 0xB0 bytes each
+static const uintptr_t VA_DEBRIS_MGR_CALL   = 0x00A54607;
+static const uintptr_t VA_DEBRIS_SLOT_RESET = 0x00941D30;   // thiscall (slot)
+static const uint8_t   kDebrisSlotResetOrig[] = { 0x83, 0xEC, 0x0C, 0x53, 0x55, 0x56, 0x8B, 0xF1 };
+static void __fastcall DebrisManagerHook(uint8_t* mgr, void*)   // slot +0x10: list { vtable, data, count }
+{
+    typedef void(__thiscall* Fn)(void*);
+    const auto count = [](uint8_t* slot) {
+        uint8_t* list = *reinterpret_cast<uint8_t**>(slot + 0x10);
+        return list ? reinterpret_cast<uint32_t*>(list + 8) : nullptr;
+    };
+    int used = 0;
+    for (int i = 0; i < 12; ++i) if (uint32_t* n = count(mgr + 0x40 + i * 0xB0)) used += *n != 0;
+    uint8_t* victim = nullptr;
+    if (used > 8) {
+        DebrisGuard guard;
+        for (int k = g_evCount - 1; k >= 0 && !victim; --k) {   // oldest cut first
+            const DebrisEvent& e = g_events[(g_evNewest - k + _countof(g_events)) % _countof(g_events)];
+            for (int g = 0; g < e.ng && !victim; ++g)
+                for (int i = 0; i < 12 && !victim; ++i) {
+                    uint8_t* slot = mgr + 0x40 + i * 0xB0;
+                    uint32_t* n = count(slot);
+                    if (n && *n && *reinterpret_cast<uint32_t*>(slot + 0x14) == e.groups[g]) victim = slot;
+                }
+        }
+    }
+    if (victim) {
+        CRITICAL_SECTION* lock = *reinterpret_cast<uint32_t*>(victim + 0xA0) ? reinterpret_cast<CRITICAL_SECTION*>(victim + 0x88) : nullptr;
+        if (lock) EnterCriticalSection(lock);
+        if (g_logDebris) Log("debris: slot of group 0x%08X freed (%d in use)", *reinterpret_cast<uint32_t*>(victim + 0x14), used);
+        *count(victim) = 0;
+        reinterpret_cast<Fn>(VA_DEBRIS_SLOT_RESET + g_delta)(victim);
+        if (lock) LeaveCriticalSection(lock);
+    }
+    reinterpret_cast<Fn>(VA_DEBRIS_MGR_UPDATE + g_delta)(mgr);
+}
+
+static bool DebrisCallsTo(uintptr_t va, uintptr_t target)
+{
+    const uint8_t* p = At<uint8_t>(va);
+    if (p[0] == 0xE8 && va + 5 + *reinterpret_cast<const int32_t*>(p + 1) == target) return true;
+    Log("Signature mismatch at the debris call 0x%08X.", (unsigned)(va + g_delta));
+    return false;
+}
+static void InstallDebrisDeletes()
+{
+    g_objDelete = VA_OBJ_DELETE + g_delta;
+    int n = 0;
+    for (const auto& c : kDebrisDeletes)
+        if (DebrisCallsTo(c.va, c.target)) { WriteCall(c.va, &DebrisDeleteHook, 5); ++n; }
+    if (DebrisCallsTo(VA_VANISH_CALL, VA_VANISH_DEBRIS)) WriteCall(VA_VANISH_CALL, &VanishDebrisHook, 5);
+    if (Matches("DebrisSlotReset", VA_DEBRIS_SLOT_RESET, kDebrisSlotResetOrig, sizeof kDebrisSlotResetOrig) &&
+        DebrisCallsTo(VA_DEBRIS_MGR_CALL, VA_DEBRIS_MGR_UPDATE))
+        WriteCall(VA_DEBRIS_MGR_CALL, &DebrisManagerHook, 5);
+    Log("Debris: kept pieces stay when out of view (%d calls).", n);
+}
+
 // "Kill all enemies (and let their pieces finish)" objectives: the EmSet update 0xca7b20 sets a group's
 // done flag G+0x654 only when no slot still owns a debris group (counted at [esp+0x14]). Kept pieces and
 // kept bodies never release theirs, so those objectives would never complete. 0xca7bff "JNE skip" is
@@ -1810,7 +1903,6 @@ static void InstallDebris(const char* ini)
         }
     }
     if (!ok) { Log("Debris: signatures do not match. Not applied."); return; }
-    g_debrisSlotReset = Matches("DebrisSlotReset", VA_DEBRIS_SLOT_RESET, kDebrisSlotResetOrig, sizeof kDebrisSlotResetOrig);
 
     QueryPerformanceFrequency(&g_freq);
     g_debrisCont = VA_DEBRIS_CONT + g_delta;
@@ -1824,6 +1916,7 @@ static void InstallDebris(const char* ini)
     g_debrisPreFn = VA_DEBRIS_PRE_FN + g_delta;
     for (uintptr_t va : VA_DEBRIS_ACTOR_CALLS) WriteCall(va, &DebrisActorHook, 5);
     Log("Debris: keeping the pieces of the last %d cut(s) (objects + 3 enemy-part types).", g_keepCuts);
+    InstallDebrisDeletes();
     const uint8_t* vs = At<uint8_t>(VA_EM0600_VTSET);
     if (vs[0] == 0xC7 && vs[1] == 0x06 && *reinterpret_cast<const uint32_t*>(vs + 2) == VA_EM0600_VTABLE + g_delta) {
         g_em0600Vt = VA_EM0600_VTABLE + g_delta;

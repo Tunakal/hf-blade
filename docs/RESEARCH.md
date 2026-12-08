@@ -388,12 +388,21 @@ Pieces disappear through three paths:
 - the chain explosion `0x0093f4e5`;
 - other debris classes (Armor `0x005dab60`, Slider `0x005de340`, ZangekiBonus `0x005de1e0`).
 
-**Up to 16 cuts (2026-12-07).** A kept group holds its `DebrisExplodeManager` slot. `0x00942e00` registers a new
-piece in its group's slot or in an empty one, and quietly does nothing when all 12 are taken. Other code looks
-groups up in the slots (zandatsu: `0x00611560`, `0x00941450`), so a full table could affect newly cut enemies. When
-more than 6 slots are in use, the mod empties the slot of a kept group whose countdown has ended (list count
-`[+0x10]+8` = 0, then the game's own slot reset `0x00941d30`). Its pieces stay; once released they fade with their
-own lifetime instead of exploding together.
+**Pieces out of view (2026-12-07, static; not yet tested in game).** A player reported that pieces vanish as soon as
+the camera looks away. A model's bytes `+0x470`, `+0x471` and bit 7 of `+0x472` say "not visible" per view.
+- `0x009403a0` deletes every grouped piece with `+0x470` set. Raiden's Blade Mode code calls it (`0x00bf1ac0`), and so
+  does that of the two DLC characters.
+- The pieces' own updates delete them when no view shows them (`0x005ddd03` with flag `+0x894`, `0x005de026`,
+  `0x005de6cc`, `0x005e680b`). The mod only held their age, so kept pieces were deleted too.
+- `0x0093ed00` deletes a group with a cut-off enemy part after 60 frames, if `slot+0x0C` is 0.
+- **Patch:** those six delete calls skip kept pieces. The call to `0x00940450` in the cyborgs' vanish (`0x00b3479f`)
+  skips kept groups. Pieces of a zandatsu target or GEKKO are still deleted.
+
+**Up to 16 cuts (2026-12-07; not yet tested in game).** A kept group holds its `DebrisExplodeManager` slot.
+`0x00942e00` registers a new piece in its group's slot or in an empty one, and quietly does nothing when all 12 are
+taken. Zandatsu looks groups up in the slots (`0x00611560`, `0x00941450`), so a full table could affect newly cut
+enemies. With more than 8 in use, the mod empties the slot of the oldest kept group before the manager's update
+(`0x00a54607`): list count `[+0x10]+8` = 0, then the game's own slot reset `0x00941d30`. Its pieces stay.
 
 `LogDebris=1` logs events, group ids and releases.
 
