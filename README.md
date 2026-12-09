@@ -179,27 +179,52 @@ included), game sounds and music pause, and the camera comes loose. Take the pic
 (Steam) or **PrtSc** (ReShade, if installed), then press **F10** again to continue exactly where
 you stopped.
 
+A menu on the left holds every setting. **Tab** (controller: **Back**) hides it, so hide it before
+you take the picture: the menu, its hint bar and the grid would otherwise be in the screenshot.
+With the menu open, the mouse moves a pointer; hold the right mouse button to look around.
+Arrow keys or the D-pad pick a setting and change it, LB / RB (or `[` / `]`) switch pages.
+
+- **Camera**: field of view, roll, move speed, mouse speed, invert Y, orbit, portrait (roll 90°),
+  reset, and three camera slots to save and load an angle.
+  - **Orbit** turns the camera around the point the game camera was aiming at when photo mode began
+    (usually Raiden): W / S change the distance, A / D circle around.
+- **Time**: the world stays frozen, and **Step one frame** moves it forward by 1/60 s to catch the
+  moment of a cut or a spark. **Slow motion** lets it run at 5, 10, 25 or 50% instead. While it runs,
+  enemies keep acting and you cannot move Raiden.
+- **View**: game HUD, composition grid (thirds, golden ratio, centre) and letterbox bars
+  (2.39:1, 1.85:1, 4:5, 1:1). The bars stay in the picture; the grid hides with the menu.
+
 | Action | Controller | Keyboard + mouse |
 | --- | --- | --- |
 | Move | Left stick | W A S D |
 | Up / down | RT / LT | Space / Ctrl |
-| Look | Right stick | Mouse or arrow keys |
+| Look | Right stick | Mouse (menu open: hold right button) or arrow keys |
 | Roll | LB / RB | Q / E |
 | Zoom (FOV) | D-pad up / down | Mouse wheel, Z / X or Page Up / Page Down |
+| Step one frame / slow motion | D-pad right / left | F / G |
 | Faster / slower | L3 (faster) | Shift (faster) / Alt (slower) |
+| Load camera slot 1 to 3 | (menu) | 1 / 2 / 3 |
+| Orbit / portrait | (menu) | O / P |
 | Reset roll and FOV | Y | R |
 | Show / hide HUD | X | H |
+| Show / hide the menu | Back | Tab |
 | Exit | F10 | F10 |
+
+With the menu open the D-pad and LB / RB work the menu instead.
 
 Settings in `hfblade.ini` under `[PhotoMode]`:
 - `Enabled`;
 - `Key` (virtual-key code, default 121 = F10);
+- `Menu` (show the menu when photo mode starts, default 1);
 - `SpeedCmPerSec` (camera speed, default 400);
 - `PauseAudio` (default 1);
 - `MouseSensitivity` (percent, 10 to 400, default 100; looking slows down as you zoom in);
-- `MouseInvertY` (default 0).
+- `MouseInvertY` (default 0);
+- `SlowMotionPercent` (5, 10, 25 or 50, default 25);
+- `Grid`, `Letterbox`, `HintBar`.
 
-The launcher's Photo Mode page shows the same controls.
+The menu writes its settings back to `hfblade.ini` when you leave photo mode. The launcher's Photo Mode
+page lists the main controls.
 
 ## Cheats
 
@@ -260,6 +285,10 @@ affiliated with or endorsed by Konami or PlatinumGames.
 ## Credits
 
 [guidocella](https://github.com/guidocella): fullscreen above 60 fps, keyboard menu repeat and the Linux build.
+
+The photo-mode menu uses [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut and contributors
+(MIT, `third_party/imgui/`, version 1.93.1). Its text uses the Bahnschrift font that ships with
+Windows; the mod does not include a font.
 
 The launcher icon (`src/launcher/launcher.ico`) is a Raiden drawing by Tunahan, released with this
 project under the same license.

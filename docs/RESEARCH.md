@@ -567,6 +567,34 @@ Fuller notes are in `evidence/photo_*.md`.
   and free-camera tools such as Otis_Inf's.
 - World layers, post effects and fades (0x65, 0x68) are untouched.
 
+**On-screen menu** (added 2026-12-09, `src/photoui.cpp`)
+- **Drawing.** Dear ImGui with its DX9 renderer draws into the back buffer right before the game's
+  Present wrapper (`LimiterHook`, the thread that calls Present).
+  - The device is `[0x01f206d4]`.
+  - Around the draw we keep a `D3DSBT_ALL` state block and restore render target 0, the depth buffer
+    and the viewport by hand.
+  - We turn off `D3DRS_SRGBWRITEENABLE`, set `COLORWRITEENABLE` and wrap the draw in BeginScene/EndScene.
+- **Reset.** The DX9 renderer keeps its buffers and font texture in the default pool. The game's only
+  `IDirect3DDevice9::Reset` call is at `0x00f9d116` (`MOV EAX,[EDX+0x40]; CALL EAX`, device and
+  parameters already pushed). It becomes `CALL pui::ResetHook`, which frees our resources first. If
+  that site does not match, the menu stays off.
+- **Input.** There is no Win32 platform backend.
+  - The pointer is our own and moves by the DirectInput deltas, because the game moves and clips the
+    Windows cursor. The left button comes from `rgbButtons` of the same poll.
+  - Menu navigation uses edges from GetAsyncKeyState and XInput. It runs only while the menu is open;
+    the D-pad and LB/RB go back to the camera when it is hidden.
+- **Screenshots.** Anything drawn here is in Steam and ReShade screenshots (ReShade also processes it).
+  The menu, its hint bar and the grid hide with Tab / Back. Letterbox bars stay, as part of the frame.
+- **Frame step.** Bit 31 of `0x01bea070` is cleared until the frame multipliers of the updates it lets
+  through add up to 1.0 (1/60 s of game time). At 240 fps that is 4 updates.
+- **Slow motion.** The ms-to-multiplier scale `0x01be9438` and the clamp minimum `g_minMult` are both
+  multiplied by the chosen factor (5 to 50%). Everything driven by the frame multiplier slows down evenly.
+  The F8/F9 keys reset `g_minMult`, so it is reapplied every frame and restored on exit.
+- **Orbit.** The centre is the game camera's target at entry (`+0x1c0`), usually Raiden.
+- **Research and layout.** The researchers were Gemini (agy CLI) and Sonnet, on 2026-12-09.
+  - Layout: a left panel and a bottom hint bar, with one key to hide them.
+  - Features skipped: in-mod DoF, filters and hotsampling, which ReShade or dgVoodoo already cover.
+
 **Audio** (added after the first photo-mode test)
 - Sound is Wwise; FMV audio goes through CRI Mana and is separate.
 - The pause menu posts the named events `core_se_sys_se_pause` / `_resume` through `0x00e5e050`

@@ -11,7 +11,10 @@
 //    view-proj and the culling frustum all follow.
 //  - HUD: the render-queue executor 0xf9ae10 skips the draw items of the five UI layers.
 //  - Mouse: the end of the game's DirectInput mouse poll 0xdd9710 adds its deltas to our counters and
-//    zeroes them for the game; the photo tick drains them (look, wheel = FOV).
+//    zeroes them for the game; the photo tick drains them (look, wheel = FOV, menu pointer).
+//  - Menu: photoui.cpp draws it just before Present; the game's Reset call goes through pui::ResetHook.
+//  - Time: frozen with a one-frame step (the stop bit is lifted for 1/60 s of game time), or slow
+//    motion (the ms -> multiplier scale and its minimum are scaled down).
 //  Threads: input and state are updated on the main thread (after Present); the camera hook runs on
 //  the game-logic thread and reads a locked snapshot.
 // ---------------------------------------------------------------------------
@@ -35,6 +38,10 @@ static const uint8_t   kSndPostBgmOrig[] = { 0x8B, 0x44, 0x24, 0x04, 0x56, 0x6A,
 static const uintptr_t VA_MOUSE_POLL_END = 0x00DD97E7;
 static const uintptr_t VA_MOUSE_STATE    = 0x01DD06D0;
 static const uintptr_t VA_MOUSE_VALID    = 0x01DD07F8;
+// The game's only IDirect3DDevice9::Reset call: "MOV EAX, [EDX+0x40]; CALL EAX" (device and
+// parameters already pushed). Replaced by CALL pui::ResetHook.
+static const uintptr_t VA_RESET_CALL     = 0x00F9D116;
+static const uint8_t   kResetCallOrig[]  = { 0x8B, 0x42, 0x40, 0xFF, 0xD0 };
 typedef uint32_t (__cdecl* SndPostFn)(const char*, uint32_t);
 typedef uint32_t (__cdecl* SndPostBgmFn)(const char*);
 static SndPostFn    g_sndPost = nullptr;
@@ -68,8 +75,7 @@ static float    g_photoSavedFov = 0;
 static int      g_photoKey = VK_F10, g_photoEnabled = 1;
 static float    g_photoSpeed = 4.0f;        // m/s
 static bool     g_photoMouse = false;       // mouse poll hooked
-static float    g_photoMouseSens = 1.0f;    // [PhotoMode] MouseSensitivity / 100
-static bool     g_photoInvertY = false;     // [PhotoMode] MouseInvertY
+static bool     g_photoUi = false;          // Reset call hooked: the on-screen menu can draw
 
 extern "C" {
     uintptr_t g_viewBuildAddr = 0;
@@ -80,19 +86,56 @@ extern "C" {
     uintptr_t g_uiExecCont = 0, g_uiExecSkip = 0;
     volatile LONG g_photoMouseOn = 0;       // collect mouse deltas (logic thread adds, main thread drains)
     volatile LONG g_photoMouseDx = 0, g_photoMouseDy = 0, g_photoMouseDz = 0;
+    volatile LONG g_photoMouseBtn = 0;      // DIMOUSESTATE.rgbButtons of the last poll (0x80 per pressed button)
     uintptr_t g_mouseStateAddr = 0, g_mouseValidAddr = 0;
 }
 
+// Rising edge of a held key or button.
+struct PhotoEdge {
+    bool prev = false;
+    bool Step(bool now) { const bool e = now && !prev; prev = now; return e; }
+};
+// Rising edge, then repeats while held (menu navigation, frame step).
+struct PhotoRepeat {
+    bool prev = false;
+    float t = 0;
+    bool Step(bool now, float dt, float first = 0.38f, float every = 0.07f)
+    {
+        if (!now) { prev = false; return false; }
+        if (!prev) { prev = true; t = first; return true; }
+        t -= dt;
+        if (t <= 0) { t += every; return true; }
+        return false;
+    }
+};
+struct PhotoShot { Vec3 eye; float yaw, pitch, roll, fov; };
+
 // Free-camera state (main thread only).
 static struct {
-    bool on = false, hud = false, f10Down = false, hDown = false, padToggleDown = false;
+    bool on = false, f10Down = false;
+    bool menu = true, usingPad = false;
     Vec3 eye;
     float yaw = 0, pitch = 0, roll = 0, fov = 0;
+    PhotoShot start;                        // where photo mode began
+    PhotoShot slots[pui::kSlots];
+    Vec3 pivot;                             // orbit centre: the game camera's target at entry
+    float orbitDist = 3.0f;
+    bool orbit = false;
+    float stepLeft = 0;                     // frame step still to run, in 1/60 s units
     uint32_t savedWorldBit = 0;
     int releaseWait = 0;
-    int huntLayer = -1;                     // [ / ] layer hunt: extra layer hidden for testing
+    int huntLayer = -1;                     // N / M layer hunt: extra layer hidden for testing
     bool huntPrev = false, huntNext = false;
+    PhotoEdge eTab, eBack, eH, eX, eG, eDpadL, eEnter, eA, eLB, eRB, eBrL, eBrR, eP, eO, eKey[pui::kSlots];
+    PhotoRepeat rUp, rDown, rLeft, rRight, rStepKey, rStepPad;
 } g_pm;
+
+static pui::Model g_ui;                     // what the menu shows and edits
+static pui::Input g_uiIn;                   // input for the next menu frame
+static int        g_photoMenuOnEnter = 1;   // [PhotoMode] Menu
+static float      g_multScaleSaved = 0;     // VA_MULT_SCALE before slow motion changed it
+static bool       g_slowApplied = false;
+static const float kPi = 3.14159265f;
 
 typedef DWORD (WINAPI* XInputGetStateFn)(DWORD, void*);
 static XInputGetStateFn g_xinputGet = nullptr;
@@ -192,6 +235,8 @@ extern "C" __declspec(naked) void PhotoMousePollHook()
         lock add dword ptr [g_photoMouseDy], ecx
         mov   ecx, dword ptr [eax + 8]
         lock add dword ptr [g_photoMouseDz], ecx
+        mov   ecx, dword ptr [eax + 0x0C]
+        mov   dword ptr [g_photoMouseBtn], ecx
         xor   ecx, ecx               // the game sees a still mouse with no buttons
         mov   dword ptr [eax], ecx
         mov   dword ptr [eax + 4], ecx
@@ -222,24 +267,86 @@ static void PhotoPublish()
     ReleaseSRWLockExclusive(&g_photoLock);
 }
 
+static Vec3 PhotoForward(float yaw, float pitch)
+{
+    const float cp = cosf(pitch);
+    return V3(-sinf(yaw) * cp, sinf(pitch), -cosf(yaw) * cp);
+}
+
+static float PhotoBaseFov() { return g_photoSavedFov > 0.1f && g_photoSavedFov < 3.0f ? g_photoSavedFov : 0.8727f; }
+
+static void PhotoLookAt(Vec3 from, Vec3 to)
+{
+    const Vec3 d = Norm(V3(to.x - from.x, to.y - from.y, to.z - from.z));
+    g_pm.pitch = asinf(d.y < -1 ? -1 : d.y > 1 ? 1 : d.y);
+    g_pm.yaw = atan2f(-d.x, -d.z);
+}
+
+static PhotoShot PhotoGetShot() { PhotoShot s = { g_pm.eye, g_pm.yaw, g_pm.pitch, g_pm.roll, g_pm.fov }; return s; }
+static void PhotoSetShot(const PhotoShot& s)
+{
+    g_pm.eye = s.eye; g_pm.yaw = s.yaw; g_pm.pitch = s.pitch; g_pm.roll = s.roll; g_pm.fov = s.fov;
+    g_pm.orbit = g_ui.orbit = false;
+}
+
+// Slow motion: the game turns frame time (ms) into its frame multiplier with VA_MULT_SCALE and clamps
+// the result at g_minMult; both are scaled, so everything driven by the multiplier slows down evenly.
+// Applied every frame because the F8 / F9 keys reset g_minMult.
+static void PhotoSlowApply(float f)
+{
+    float* sc = At<float>(VA_MULT_SCALE);
+    if (!g_slowApplied) { g_multScaleSaved = *sc; g_slowApplied = true; }
+    *sc = g_multScaleSaved * f;
+    ApplyMode();
+    g_minMult *= f;
+}
+static void PhotoSlowRestore()
+{
+    if (!g_slowApplied) return;
+    *At<float>(VA_MULT_SCALE) = g_multScaleSaved;
+    ApplyMode();
+    g_slowApplied = false;
+}
+
+// The menu's settings that outlive a session go back to hfblade.ini.
+static void PhotoSaveSettings()
+{
+    struct { const char* key; int value; } items[] = {
+        { "SpeedCmPerSec", g_ui.speedCm }, { "MouseSensitivity", g_ui.sensPct }, { "MouseInvertY", g_ui.invertY ? 1 : 0 },
+        { "SlowMotionPercent", pui::kSlowPct[g_ui.slowIdx] }, { "Grid", g_ui.grid }, { "Letterbox", g_ui.box }, { "HintBar", g_ui.hints ? 1 : 0 } };
+    for (auto& it : items) {
+        if (int(GetPrivateProfileIntA("PhotoMode", it.key, -12345, g_ini)) == it.value) continue;
+        char v[16];
+        _snprintf_s(v, _TRUNCATE, "%d", it.value);
+        WritePrivateProfileStringA("PhotoMode", it.key, v, g_ini);
+    }
+}
+
 static void PhotoEnter()
 {
     uint8_t* cam = reinterpret_cast<uint8_t*>(VA_MAIN_CAMERA + g_delta);
     const float* eye = reinterpret_cast<const float*>(cam + 0x1B0);
     const float* tgt = reinterpret_cast<const float*>(cam + 0x1C0);
     g_pm.eye = V3(eye[0], eye[1], eye[2]);
-    const Vec3 d = Norm(V3(tgt[0] - eye[0], tgt[1] - eye[1], tgt[2] - eye[2]));
-    g_pm.pitch = asinf(d.y < -1 ? -1 : d.y > 1 ? 1 : d.y);
-    g_pm.yaw = atan2f(-d.x, -d.z);
+    g_pm.pivot = V3(tgt[0], tgt[1], tgt[2]);
+    PhotoLookAt(g_pm.eye, g_pm.pivot);
     g_pm.roll = 0;
     g_photoSavedFov = *reinterpret_cast<const float*>(cam + 0x94);
-    g_pm.fov = g_photoSavedFov > 0.1f && g_photoSavedFov < 3.0f ? g_photoSavedFov : 0.8727f;
+    g_pm.fov = PhotoBaseFov();
+    g_pm.start = PhotoGetShot();
+    g_ui.fovDeg = g_pm.fov * 180.0f / kPi;   // the tick reads the menu's values first
+    g_ui.rollDeg = 0;
+    for (bool& u : g_ui.slotUsed) u = false;   // slots belong to this place in the game
+    g_pm.orbit = g_ui.orbit = false;
+    g_ui.slowMo = false;
+    g_ui.gameHud = false;
+    g_pm.stepLeft = 0;
+    g_pm.menu = g_photoMenuOnEnter != 0;
     uint32_t* flags = At<uint32_t>(VA_WORLD_FLAGS);
     g_pm.savedWorldBit = *flags & 0x80000000u;
     *flags |= 0x80000000u;
     PhotoPublish();
     g_pm.on = true;
-    g_pm.hud = false;
     g_photoBlockInput = 1;
     g_photoHideUi = 1;
     g_photoActive = 1;
@@ -262,15 +369,25 @@ static void PhotoExit()
         g_uiLayerMask[g_pm.huntLayer >> 5] &= ~(1u << (g_pm.huntLayer & 31));
         g_pm.huntLayer = -1;
     }
+    PhotoSlowRestore();
     uint32_t* flags = At<uint32_t>(VA_WORLD_FLAGS);
     *flags = (*flags & ~0x80000000u) | g_pm.savedWorldBit;
     g_pm.on = false;
     PhotoAudio(false);
     g_pm.releaseWait = 90;   // keep the pads blocked until the buttons are released (max ~0.75 s)
+    PhotoSaveSettings();
     Log("photo mode: off");
 }
 
-// Once per frame from LimiterHook (main thread). dt in seconds.
+// Just before Present (LimiterHook, main thread): the menu, hint bar, grid and letterbox.
+static void PhotoDraw()
+{
+    if (!g_photoUi || !g_pm.on || (!g_uiIn.menu && g_ui.box == pui::kBoxOff)) return;
+    pui::Draw(*At<void*>(kPresentOperand), g_uiIn, g_ui);
+    g_uiIn.mouseDx = g_uiIn.mouseDy = 0;
+}
+
+// Once per frame from LimiterHook (main thread), after Present. dt in seconds.
 static void PhotoTick(float dt)
 {
     if (!g_photoEnabled || !g_viewBuildAddr) return;
@@ -286,23 +403,77 @@ static void PhotoTick(float dt)
             const bool held = padOk && (pad.buttons || pad.lt > 30 || pad.rt > 30 || Stick(pad.lx) || Stick(pad.ly));
             if (!held || --g_pm.releaseWait == 0) { g_pm.releaseWait = 0; g_photoBlockInput = 0; }
         }
+        g_uiIn.menu = false;
         return;
     }
-    *At<uint32_t>(VA_WORLD_FLAGS) |= 0x80000000u;   // scene init may rewrite the flags; keep the world stopped
     if (dt > 0.1f) dt = 0.1f;
+    const WORD b = padOk ? pad.buttons : 0;
+    const auto K = [fg](int vk) { return fg && KeyDown(vk); };
 
-    // HUD toggle: H or pad X.
-    const bool hKey = fg && KeyDown('H');
-    if (hKey && !g_pm.hDown) g_pm.hud = !g_pm.hud;
-    g_pm.hDown = hKey;
-    const bool xBtn = padOk && (pad.buttons & 0x4000);
-    if (xBtn && !g_pm.padToggleDown) g_pm.hud = !g_pm.hud;
-    g_pm.padToggleDown = xBtn;
-    g_photoHideUi = g_pm.hud ? 0 : 1;
+    // Mouse: deltas and buttons come from the game's own DirectInput poll.
+    const LONG mdx = InterlockedExchange(&g_photoMouseDx, 0);
+    const LONG mdy = InterlockedExchange(&g_photoMouseDy, 0);
+    const LONG mdz = InterlockedExchange(&g_photoMouseDz, 0);
+    const LONG mbtn = g_photoMouseBtn;
+    const bool lmb = fg && g_photoMouse && (mbtn & 0x80), rmb = fg && g_photoMouse && (mbtn & 0x8000);
+
+    // Which device was used last decides the hint bar.
+    if (b || Stick(pad.lx) || Stick(pad.ly) || Stick(pad.rx) || Stick(pad.ry)) g_pm.usingPad = true;
+    if ((fg && (mdx || mdy || lmb || rmb)) || K('W') || K('A') || K('S') || K('D') || K(VK_TAB)) g_pm.usingPad = false;
+
+    // Menu on / off: Tab or Back.
+    const bool tabE = g_pm.eTab.Step(K(VK_TAB)), backE = g_pm.eBack.Step((b & 0x0020) != 0);
+    if (tabE || backE) g_pm.menu = !g_pm.menu;
+    const bool menu = g_pm.menu && g_photoUi;
+
+    // Menu navigation (arrows / d-pad, Enter / A, [ ] / LB RB). The repeaters always run so a key
+    // held while the menu opens does not fire at once.
+    pui::Input& in = g_uiIn;
+    const float mdxKeep = in.mouseDx, mdyKeep = in.mouseDy;   // not drawn yet (menu hidden): keep summing
+    in = pui::Input();
+    in.dt = dt;
+    in.menu = menu;
+    in.usingPad = g_pm.usingPad;
+    in.cursor = menu && g_photoMouse && !rmb;
+    in.lmb = lmb;
+    if (in.cursor) { in.mouseDx = mdxKeep + float(mdx); in.mouseDy = mdyKeep + float(mdy); }
+    const bool up = g_pm.rUp.Step(K(VK_UP) || (b & 0x0001), dt), down = g_pm.rDown.Step(K(VK_DOWN) || (b & 0x0002), dt);
+    const bool left = g_pm.rLeft.Step(K(VK_LEFT) || (b & 0x0004), dt), right = g_pm.rRight.Step(K(VK_RIGHT) || (b & 0x0008), dt);
+    const bool enter = g_pm.eEnter.Step(K(VK_RETURN)), aBtn = g_pm.eA.Step((b & 0x1000) != 0);
+    const bool lbE = g_pm.eLB.Step((b & 0x0100) != 0), rbE = g_pm.eRB.Step((b & 0x0200) != 0);
+    const bool brL = g_pm.eBrL.Step(K(VK_OEM_4)), brR = g_pm.eBrR.Step(K(VK_OEM_6));
+    if (menu) {
+        in.up = up; in.down = down; in.left = left; in.right = right;
+        in.activate = enter || aBtn;
+        in.tabPrev = lbE || brL; in.tabNext = rbE || brR;
+    }
+
+    // Requests the menu made while drawing the last frame.
+    g_pm.fov = g_ui.fovDeg * kPi / 180.0f;
+    g_pm.roll = g_ui.rollDeg * kPi / 180.0f;
+    g_photoSpeed = g_ui.speedCm / 100.0f;
+    if (g_ui.reqResetLens) { g_pm.roll = 0; g_pm.fov = PhotoBaseFov(); }
+    if (g_ui.reqResetCam) PhotoSetShot(g_pm.start);
+    if (g_ui.reqPortrait) g_pm.roll = fabsf(g_pm.roll - kPi * 0.5f) < 0.01f ? 0.0f : kPi * 0.5f;
+    if (g_ui.reqSave >= 0 && g_ui.reqSave < pui::kSlots) { g_pm.slots[g_ui.reqSave] = PhotoGetShot(); g_ui.slotUsed[g_ui.reqSave] = true; }
+    for (int i = 0; i < pui::kSlots; ++i)
+        if ((g_pm.eKey[i].Step(K('1' + i)) || g_ui.reqLoad == i) && g_ui.slotUsed[i]) PhotoSetShot(g_pm.slots[i]);
+    bool stepReq = g_ui.reqStep;
+    g_ui.reqStep = g_ui.reqResetLens = g_ui.reqResetCam = g_ui.reqPortrait = false;
+    g_ui.reqSave = g_ui.reqLoad = -1;
+
+    // Hotkeys that work with the menu open or closed.
+    if (g_pm.eH.Step(K('H')) | g_pm.eX.Step((b & 0x4000) != 0)) g_ui.gameHud = !g_ui.gameHud;
+    if (g_pm.eG.Step(K('G')) | (g_pm.eDpadL.Step((b & 0x0004) != 0) && !menu)) g_ui.slowMo = !g_ui.slowMo;
+    if (g_pm.rStepKey.Step(K('F'), dt, 0.35f, 0.1f)) stepReq = true;
+    if (g_pm.rStepPad.Step((b & 0x0008) != 0 && !menu, dt, 0.35f, 0.1f)) stepReq = true;
+    if (g_pm.eP.Step(K('P'))) g_pm.roll = fabsf(g_pm.roll - kPi * 0.5f) < 0.01f ? 0.0f : kPi * 0.5f;
+    if (g_pm.eO.Step(K('O'))) g_ui.orbit = !g_ui.orbit;
+    g_photoHideUi = g_ui.gameHud ? 0 : 1;
 
     // Layer hunt (N / M): hide one more of the layers seen drawing while the HUD is hidden, to find
     // the layer of a HUD element that stays visible. Each step is logged.
-    const bool prevK = fg && KeyDown('N'), nextK = fg && KeyDown('M');
+    const bool prevK = K('N'), nextK = K('M');
     if ((prevK && !g_pm.huntPrev) || (nextK && !g_pm.huntNext)) {
         if (g_pm.huntLayer >= 0) g_uiLayerMask[g_pm.huntLayer >> 5] &= ~(1u << (g_pm.huntLayer & 31));
         int l = g_pm.huntLayer;
@@ -320,18 +491,38 @@ static void PhotoTick(float dt)
     g_pm.huntPrev = prevK;
     g_pm.huntNext = nextK;
 
+    // Time: frozen (with frame step) or slowed down.
+    uint32_t* flags = At<uint32_t>(VA_WORLD_FLAGS);
+    if (g_ui.slowMo) {
+        g_pm.stepLeft = 0;
+        *flags &= ~0x80000000u;
+        PhotoSlowApply(pui::kSlowPct[g_ui.slowIdx] / 100.0f);
+    } else {
+        PhotoSlowRestore();
+        if (stepReq && g_pm.stepLeft <= 0) g_pm.stepLeft = 1.0f;   // one 60 fps frame of game time
+        if (g_pm.stepLeft > 0) {
+            *flags &= ~0x80000000u;   // the next update runs; count the game time it will use
+            g_pm.stepLeft -= *At<float>(VA_FRAME_MULT);
+        } else {
+            *flags |= 0x80000000u;    // also: scene init may rewrite the flags; keep the world stopped
+        }
+    }
+
+    // Camera input.
     float mx = 0, mz = 0, my = 0, look_x = 0, look_y = 0, roll = 0, zoom = 0;
     bool fast = false, slow = false;
     if (padOk) {
         mx += Stick(pad.lx); mz += Stick(pad.ly);
         look_x += Stick(pad.rx); look_y += Stick(pad.ry);
         my += (pad.rt - pad.lt) / 255.0f;
-        if (pad.buttons & 0x0100) roll -= 1;   // LB
-        if (pad.buttons & 0x0200) roll += 1;   // RB
-        if (pad.buttons & 0x0001) zoom -= 1;   // d-pad up: narrower FOV (zoom in)
-        if (pad.buttons & 0x0002) zoom += 1;   // d-pad down
-        if (pad.buttons & 0x0040) fast = true; // L3
-        if (pad.buttons & 0x8000) { g_pm.roll = 0; g_pm.fov = g_photoSavedFov > 0.1f ? g_photoSavedFov : g_pm.fov; }   // Y: reset
+        if (!menu) {
+            if (b & 0x0100) roll -= 1;   // LB
+            if (b & 0x0200) roll += 1;   // RB
+            if (b & 0x0001) zoom -= 1;   // d-pad up: narrower FOV (zoom in)
+            if (b & 0x0002) zoom += 1;   // d-pad down
+        }
+        if (b & 0x0040) fast = true;     // L3
+        if (b & 0x8000) { g_pm.roll = 0; g_pm.fov = PhotoBaseFov(); }   // Y: reset
     }
     if (fg) {
         if (KeyDown('W')) mz += 1;
@@ -344,44 +535,68 @@ static void PhotoTick(float dt)
         if (KeyDown('E')) roll += 1;
         if (KeyDown('Z') || KeyDown(VK_PRIOR)) zoom -= 1;
         if (KeyDown('X') || KeyDown(VK_NEXT)) zoom += 1;
-        if (KeyDown(VK_LEFT)) look_x -= 1;
-        if (KeyDown(VK_RIGHT)) look_x += 1;
-        if (KeyDown(VK_UP)) look_y += 1;
-        if (KeyDown(VK_DOWN)) look_y -= 1;
+        if (!menu) {   // with the menu open the arrows select and change settings
+            if (KeyDown(VK_LEFT)) look_x -= 1;
+            if (KeyDown(VK_RIGHT)) look_x += 1;
+            if (KeyDown(VK_UP)) look_y += 1;
+            if (KeyDown(VK_DOWN)) look_y -= 1;
+        }
         if (KeyDown(VK_SHIFT)) fast = true;
         if (KeyDown(VK_MENU)) slow = true;
-        if (KeyDown('R')) { g_pm.roll = 0; g_pm.fov = g_photoSavedFov > 0.1f ? g_photoSavedFov : g_pm.fov; }
+        if (KeyDown('R')) { g_pm.roll = 0; g_pm.fov = PhotoBaseFov(); }
     }
     const float lookRate = 1.8f;   // rad/s at full stick
     g_pm.yaw -= look_x * lookRate * dt;
     g_pm.pitch += look_y * lookRate * dt;
 
-    // Mouse: always-on look (no cursor UI in photo mode), wheel = FOV. Deltas are collected by the
-    // game's own poll, so they are drained even when the window is not in front (then dropped).
-    const LONG mdx = InterlockedExchange(&g_photoMouseDx, 0);
-    const LONG mdy = InterlockedExchange(&g_photoMouseDy, 0);
-    const LONG mdz = InterlockedExchange(&g_photoMouseDz, 0);
+    // Mouse look: always with the menu hidden, while RMB is held with it open. Wheel = FOV.
     if (fg && g_photoMouse) {
-        // 0.12 degrees per count at the entry FOV; slower when zoomed in so aiming stays precise.
-        const float base = g_photoSavedFov > 0.1f ? g_photoSavedFov : 0.8727f;
-        const float perCount = 0.0021f * g_photoMouseSens * (g_pm.fov / base);
-        g_pm.yaw -= mdx * perCount;
-        g_pm.pitch -= (g_photoInvertY ? -mdy : mdy) * perCount;
+        if (!in.cursor) {
+            // 0.12 degrees per count at the entry FOV; slower when zoomed in so aiming stays precise.
+            const float perCount = 0.0021f * (g_ui.sensPct / 100.0f) * (g_pm.fov / PhotoBaseFov());
+            g_pm.yaw -= mdx * perCount;
+            g_pm.pitch -= (g_ui.invertY ? -mdy : mdy) * perCount;
+        }
         g_pm.fov *= expf(-(mdz / 120.0f) * 0.08f);   // one notch: about 8% narrower (wheel up = zoom in)
     }
     if (g_pm.pitch > 1.55f) g_pm.pitch = 1.55f;
     if (g_pm.pitch < -1.55f) g_pm.pitch = -1.55f;
     g_pm.roll += roll * 1.2f * dt;
+    if (g_pm.roll > kPi) g_pm.roll -= 2 * kPi;
+    if (g_pm.roll < -kPi) g_pm.roll += 2 * kPi;
     g_pm.fov *= expf(zoom * 0.9f * dt);
     if (g_pm.fov < 0.09f) g_pm.fov = 0.09f;   // ~5 deg
     if (g_pm.fov > 2.1f) g_pm.fov = 2.1f;     // ~120 deg
 
+    // Orbit: turn around the point the game camera aimed at when photo mode began (usually Raiden).
+    if (g_ui.orbit != g_pm.orbit) {
+        g_pm.orbit = g_ui.orbit;
+        if (g_pm.orbit) {
+            const Vec3 d = V3(g_pm.pivot.x - g_pm.eye.x, g_pm.pivot.y - g_pm.eye.y, g_pm.pivot.z - g_pm.eye.z);
+            g_pm.orbitDist = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (g_pm.orbitDist < 0.3f) g_pm.orbitDist = 0.3f;
+            PhotoLookAt(g_pm.eye, g_pm.pivot);
+        }
+    }
     const float speed = g_photoSpeed * (fast ? 4.0f : 1.0f) * (slow ? 0.25f : 1.0f) * dt;
-    const float cp = cosf(g_pm.pitch);
-    const Vec3 fwd = V3(-sinf(g_pm.yaw) * cp, sinf(g_pm.pitch), -cosf(g_pm.yaw) * cp);
-    const Vec3 right = Norm(Cross(fwd, V3(0, 1, 0)));
-    g_pm.eye = Add(g_pm.eye, Add(Add(Mul(fwd, mz * speed), Mul(right, mx * speed)), V3(0, my * speed, 0)));
+    if (g_pm.orbit) {
+        // look turns around the centre, W / S change the distance, A / D circle, Space / Ctrl raise the centre
+        g_pm.yaw -= mx * speed / g_pm.orbitDist;
+        g_pm.orbitDist -= mz * speed;
+        if (g_pm.orbitDist < 0.3f) g_pm.orbitDist = 0.3f;
+        g_pm.pivot.y += my * speed;
+        g_pm.eye = Add(g_pm.pivot, Mul(PhotoForward(g_pm.yaw, g_pm.pitch), -g_pm.orbitDist));
+    } else {
+        const Vec3 fwd = PhotoForward(g_pm.yaw, g_pm.pitch);
+        const Vec3 rightV = Norm(Cross(fwd, V3(0, 1, 0)));
+        g_pm.eye = Add(g_pm.eye, Add(Add(Mul(fwd, mz * speed), Mul(rightV, mx * speed)), V3(0, my * speed, 0)));
+    }
     PhotoPublish();
+
+    // Back to the menu.
+    g_ui.fovDeg = g_pm.fov * 180.0f / kPi;
+    g_ui.rollDeg = g_pm.roll * 180.0f / kPi;
+    g_ui.mouse = g_photoMouse;
 }
 
 static void InstallPhotoMode(const char* ini)
@@ -389,11 +604,20 @@ static void InstallPhotoMode(const char* ini)
     g_photoEnabled = GetPrivateProfileIntA("PhotoMode", "Enabled", cfg::kPhotoMode, ini);
     if (!g_photoEnabled) { Log("Photo mode: disabled."); return; }
     g_photoKey = GetPrivateProfileIntA("PhotoMode", "Key", cfg::kPhotoKey, ini);
-    g_photoSpeed = GetPrivateProfileIntA("PhotoMode", "SpeedCmPerSec", cfg::kPhotoSpeed, ini) / 100.0f;
     g_photoMute = GetPrivateProfileIntA("PhotoMode", "PauseAudio", 1, ini);
-    int sens = GetPrivateProfileIntA("PhotoMode", "MouseSensitivity", cfg::kPhotoMouseSens, ini);
-    g_photoMouseSens = (sens < 10 ? 10 : sens > 400 ? 400 : sens) / 100.0f;
-    g_photoInvertY = GetPrivateProfileIntA("PhotoMode", "MouseInvertY", cfg::kPhotoInvertY, ini) != 0;
+    g_photoMenuOnEnter = GetPrivateProfileIntA("PhotoMode", "Menu", cfg::kPhotoMenu, ini);
+    {   // the menu's settings
+        const auto clampi = [](int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; };
+        g_ui.speedCm = clampi(GetPrivateProfileIntA("PhotoMode", "SpeedCmPerSec", cfg::kPhotoSpeed, ini), 25, 2000);
+        g_ui.sensPct = clampi(GetPrivateProfileIntA("PhotoMode", "MouseSensitivity", cfg::kPhotoMouseSens, ini), 10, 400);
+        g_ui.invertY = GetPrivateProfileIntA("PhotoMode", "MouseInvertY", cfg::kPhotoInvertY, ini) != 0;
+        const int slow = GetPrivateProfileIntA("PhotoMode", "SlowMotionPercent", cfg::kPhotoSlowPct, ini);
+        for (int i = 0; i < pui::kSlowCount; ++i) if (pui::kSlowPct[i] <= slow) g_ui.slowIdx = i;
+        g_ui.grid = clampi(GetPrivateProfileIntA("PhotoMode", "Grid", 0, ini), 0, pui::kGridCount - 1);
+        g_ui.box = clampi(GetPrivateProfileIntA("PhotoMode", "Letterbox", 0, ini), 0, pui::kBoxCount - 1);
+        g_ui.hints = GetPrivateProfileIntA("PhotoMode", "HintBar", 1, ini) != 0;
+        g_photoSpeed = g_ui.speedCm / 100.0f;
+    }
 
     bool ok = Matches("UiExec", VA_UI_EXEC, kUiExecOrig, sizeof kUiExecOrig);
     const struct { uintptr_t site, target; const char* name; } calls[] = {
@@ -422,6 +646,12 @@ static void InstallPhotoMode(const char* ini)
             g_photoMouse = true;
         } else Log("Photo mode: mouse poll not matched; no mouse look.");
     }
+    // On-screen menu: it needs the game's Reset call so it can free its buffers first. Without that
+    // hook the menu stays off (Alt+Tab or a mode change would otherwise fail the Reset).
+    if (Matches("PhotoReset", VA_RESET_CALL, kResetCallOrig, sizeof kResetCallOrig)) {
+        WriteCall(VA_RESET_CALL, reinterpret_cast<const void*>(&pui::ResetHook), sizeof kResetCallOrig);
+        g_photoUi = true;
+    } else Log("Photo mode: Reset call not matched; no on-screen menu (hotkeys only).");
     if (HMODULE xi = GetModuleHandleA("XINPUT1_3.dll"))
         g_xinputGet = reinterpret_cast<XInputGetStateFn>(GetProcAddress(xi, "XInputGetState"));
     g_viewBuildAddr = VA_VIEW_BUILD + g_delta;
@@ -437,5 +667,6 @@ static void InstallPhotoMode(const char* ini)
         const unsigned long l = strtoul(t, nullptr, 16);
         if (l < 128) { g_uiLayerMask[l >> 5] |= 1u << (l & 31); Log("Photo mode: also hiding UI layer 0x%02lX.", l); }
     }
-    Log("Photo mode: ready (key 0x%02X, gamepad %s, mouse %s).", g_photoKey, g_xinputGet ? "yes" : "no", g_photoMouse ? "yes" : "no");
+    Log("Photo mode: ready (key 0x%02X, gamepad %s, mouse %s, menu %s).", g_photoKey, g_xinputGet ? "yes" : "no",
+        g_photoMouse ? "yes" : "no", g_photoUi ? "yes" : "no");
 }
