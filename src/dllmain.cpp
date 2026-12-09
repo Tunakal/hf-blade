@@ -11,6 +11,7 @@
 #include <string.h>
 #include <math.h>
 #include "config.h"
+#include "photoui.h"
 
 // ---------------------------------------------------------------------------
 // Target build (SHA-256 7174741f46ab4c22...ad34). Addresses assume image base 0x400000
@@ -775,6 +776,7 @@ static void PollPreset()
 }
 
 static void PhotoTick(float dt);   // photomode.inl
+static void PhotoDraw();           // photomode.inl
 static void WeaponSwitchTick();    // weaponswitch.inl
 static void CheatTick();           // cheats.inl
 static void TracePads();           // after the .inl includes
@@ -936,6 +938,7 @@ static void InstallInputRepeat()
 extern "C" void __cdecl LimiterHook()
 {
     ++g_frameNo;
+    PhotoDraw();   // photo-mode menu into the back buffer, before the frame is shown
     g_present();
     PollToggle();
     PollPreset();
