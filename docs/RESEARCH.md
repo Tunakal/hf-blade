@@ -553,13 +553,18 @@ Fuller notes are in `evidence/photo_*.md`.
 - Layer 0x66 holds the map/objective marker. It was found in game on 2026-11-13 with the layer hunt
   (M / N in photo mode), which hides one more layer that drew while the HUD was hidden and logs each step.
   `[PhotoMode] HideLayers` adds more layers without a rebuild.
-- Mouse look is not working yet. The first method (cursor delta, re-centred every frame) made the camera
-  jump: the game also moves and clips the cursor. The second (raw input, `RIDEV_INPUTSINK` on a
-  message-only window in its own thread) receives no motion in game (test 2026-11-13). A likely cause is
-  that DirectInput 8 registers raw mouse input for the same process, and a process has only one target
-  window per device type. The raw-input thread was removed in 0.1.2: it never worked, and a background
-  input sink on a hidden window is a pattern antivirus heuristics flag. Next step: read the game's own
-  DirectInput mouse state instead (the mod is the dinput8 proxy), or look at how other free cameras do it.
+- **Mouse look** (works, tested 2026-12-09). The game polls the mouse at `0x00dd9710`, inside the pad
+  copy and before the photo-mode pad gate: `GetDeviceState(0x14, 0x01dd06d0)` fills a `DIMOUSESTATE`
+  (c_dfDIMouse, non-exclusive and foreground, relative axes, so lX/lY/lZ are this poll's deltas). The poll
+  ends at `0x00dd97e7` with `C7 05 <0x1dd07f8> 01 00 00 00 C3` (valid flag = 1, return). A stub there
+  adds lX/lY/lZ to counters and zeroes the state for the game while photo mode is on; the photo tick
+  drains the counters each frame. Look: 0.12° per count × `MouseSensitivity`% × (FOV / entry FOV), so it
+  slows when zoomed in; the wheel changes the FOV by about 8% per notch; `MouseInvertY`.
+  Two earlier methods failed. Cursor deltas re-centred every frame made the camera jump, because the game
+  also moves and clips the cursor. Raw input on a message-only window received nothing (2026-11-13): a
+  process has one raw-input target window per device type, and DirectInput 8 already holds the mouse.
+  That thread was removed in 0.1.2. The layout (always-on look, wheel = FOV) follows common PC photo modes
+  and free-camera tools such as Otis_Inf's.
 - World layers, post effects and fades (0x65, 0x68) are untouched.
 
 **Audio** (added after the first photo-mode test)
@@ -947,7 +952,8 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
 ## Goals (player list, 2026-11-12/13)
 
 Done or mostly done: resolution and wide screen, quick boss-weapon switch, up to 360 Hz, photo mode.
-Open: HUD minimization options, cutscene upscale, persistent blood, mouse look in photo mode,
+Mouse look in photo mode was added on 2026-12-09.
+Open: HUD minimization options, cutscene upscale, persistent blood,
 L'Etranger switch crash, and (added 2026-11-13) **frame generation, DLSS and FSR**.
 
 Notes on the upscalers and frame generation (research not started; to check before any work):

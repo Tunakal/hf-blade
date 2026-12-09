@@ -183,9 +183,9 @@ you stopped.
 | --- | --- | --- |
 | Move | Left stick | W A S D |
 | Up / down | RT / LT | Space / Ctrl |
-| Look | Right stick | Arrow keys (mouse look does not work yet) |
+| Look | Right stick | Mouse or arrow keys |
 | Roll | LB / RB | Q / E |
-| Zoom (FOV) | D-pad up / down | Z / X or Page Up / Page Down |
+| Zoom (FOV) | D-pad up / down | Mouse wheel, Z / X or Page Up / Page Down |
 | Faster / slower | L3 (faster) | Shift (faster) / Alt (slower) |
 | Reset roll and FOV | Y | R |
 | Show / hide HUD | X | H |
@@ -195,7 +195,9 @@ Settings in `hfblade.ini` under `[PhotoMode]`:
 - `Enabled`;
 - `Key` (virtual-key code, default 121 = F10);
 - `SpeedCmPerSec` (camera speed, default 400);
-- `PauseAudio` (default 1).
+- `PauseAudio` (default 1);
+- `MouseSensitivity` (percent, 10 to 400, default 100; looking slows down as you zoom in);
+- `MouseInvertY` (default 0).
 
 The launcher's Photo Mode page shows the same controls.
 
