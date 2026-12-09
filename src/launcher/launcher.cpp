@@ -8,6 +8,7 @@
 // Build: see build.bat. No game code or data is used here.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <windowsx.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <commctrl.h>
@@ -45,10 +46,30 @@ static const COLORREF kBorder  = RGB(0x2B, 0x2E, 0x35);
 static const COLORREF kText    = RGB(0xE8, 0xE9, 0xEC);
 static const COLORREF kMuted   = RGB(0x8B, 0x90, 0x9A);
 static const COLORREF kDim     = RGB(0x76, 0x7B, 0x86);   // descriptions
-static const COLORREF kAccent  = RGB(0x1C, 0x9C, 0xEC);   // MGR electric blue
-static const COLORREF kAccentHi = RGB(0x5C, 0xCB, 0xFF);
-static const COLORREF kAccentDn = RGB(0x12, 0x6E, 0xB0);   // pressed
+// Accent colours come from the theme ([Launcher] Theme): 0 = Raiden (MGR electric blue),
+// 1 = Jetstream Sam (red). Set by SetThemeColors before anything is drawn.
+static COLORREF kAccent   = RGB(0x1C, 0x9C, 0xEC);
+static COLORREF kAccentHi = RGB(0x5C, 0xCB, 0xFF);
+static COLORREF kAccentDn = RGB(0x12, 0x6E, 0xB0);   // pressed
+static COLORREF kAccentBtn = RGB(0x17, 0x86, 0xD6);  // primary button at rest
+static COLORREF kBannerTint = RGB(0x12, 0x2A, 0x45); // banner gradient without art
+static COLORREF kSlashGlow = RGB(120, 210, 255), kSlashCore = RGB(225, 245, 255);   // intro blade trails
+static int      g_theme = 0;
 static const COLORREF kDanger  = RGB(0xC4, 0x2B, 0x1C);   // close-button hover
+
+static void SetThemeColors(int theme)
+{
+    g_theme = theme == 1 ? 1 : 0;
+    if (g_theme == 1) {   // Jetstream Sam: his blade's red
+        kAccent = RGB(0xD9, 0x22, 0x2E); kAccentHi = RGB(0xFF, 0x5C, 0x62); kAccentDn = RGB(0x9A, 0x14, 0x1E);
+        kAccentBtn = RGB(0xBE, 0x1C, 0x28); kBannerTint = RGB(0x45, 0x10, 0x14);
+        kSlashGlow = RGB(255, 55, 55); kSlashCore = RGB(255, 150, 140);
+    } else {
+        kAccent = RGB(0x1C, 0x9C, 0xEC); kAccentHi = RGB(0x5C, 0xCB, 0xFF); kAccentDn = RGB(0x12, 0x6E, 0xB0);
+        kAccentBtn = RGB(0x17, 0x86, 0xD6); kBannerTint = RGB(0x12, 0x2A, 0x45);
+        kSlashGlow = RGB(120, 210, 255); kSlashCore = RGB(225, 245, 255);
+    }
+}
 static const COLORREF kWarn    = RGB(0xF0, 0xB4, 0x29);
 static const COLORREF kOff     = RGB(0x3A, 0x3D, 0x45);
 static const COLORREF kDisabled = RGB(0x4C, 0x50, 0x59);   // text of a locked row
@@ -163,6 +184,7 @@ static const Tip kTips[] = {
     { IDC_EASE, IDC_L_EASE, L"How fast a mash gauge drains at high fps, compared with the original. 100% = the same as 60 fps, lower = easier." },
     { IDC_KEEPCUTS, IDC_L_PIECES, L"Pieces from your last cuts stay on the ground instead of exploding and vanishing. Older ones are cleaned up as usual." },
     { IDC_KEEPBODIES, IDC_L_BODIES, L"Bodies of the last enemies you killed stay on the ground (cyborg soldiers and some others). Older bodies disappear as usual." },
+    { IDC_THEME, IDC_L_THEME, L"Accent colour of this launcher: Raiden's electric blue or Jetstream Sam's red. The opening animation's cuts take the same colour." },
     { IDC_INTRO, IDC_L_INTRO, L"The animation played when this launcher opens." },
     { IDC_PREVIEW, 0, L"Play the selected opening animation now." },
     { IDC_MUTE, 0, L"Turn the launcher's sound effects on or off." },
@@ -372,6 +394,9 @@ static void BuildLayout(HWND dlg)
 
     // Launcher.
     g_cy = top;
+    BeginCard(PG_LAUNCH, L"APPEARANCE");
+    RowCombo(dlg, dc, IDC_L_THEME, IDC_THEME, S(190), 0);
+    EndCard();
     BeginCard(PG_LAUNCH, L"STARTUP");
     const int introTop = g_cy;   // first row of the card: no separator above it
     RowCombo(dlg, dc, IDC_L_INTRO, IDC_INTRO, S(190), S(48));
@@ -491,7 +516,7 @@ static void EnsureBannerBitmap()
         }
         g.DrawImage(g_art, RectF(0, 0, W, H), sx, sy, sw, sh, UnitPixel);
     } else {
-        LinearGradientBrush bg(PointF(0, 0), PointF(W, H), C(RGB(0x12, 0x2A, 0x45)), C(RGB(0x0A, 0x0C, 0x10)));
+        LinearGradientBrush bg(PointF(0, 0), PointF(W, H), C(kBannerTint), C(RGB(0x0A, 0x0C, 0x10)));
         g.FillRectangle(&bg, 0.0f, 0.0f, W, H);
         SolidBrush red(C(kAccent, 120)), dim(C(kAccent, 40));
         for (int i = 0; i < 4; ++i) {
@@ -786,7 +811,7 @@ static void DrawButton(const DRAWITEMSTRUCT* di)
     {
         GraphicsPath p;
         AddRoundRect(p, REAL(rc.left) + 0.5f, REAL(rc.top) + 0.5f, REAL(rc.right - rc.left - 1), REAL(rc.bottom - rc.top - 1), 5.0f);
-        COLORREF fill = primary ? (down ? kAccentDn : hot ? kAccent : RGB(0x17, 0x86, 0xD6))
+        COLORREF fill = primary ? (down ? kAccentDn : hot ? kAccent : kAccentBtn)
                                 : (down ? RGB(0x1E, 0x20, 0x25) : hot ? kFieldHi : kField);
         SolidBrush b(C(fill));
         g.FillPath(&b, &p);
@@ -948,7 +973,7 @@ static void ApplyWindowTheme(HWND dlg)
     auto setMode = ux ? reinterpret_cast<SetPreferredAppModeFn>(GetProcAddress(ux, MAKEINTRESOURCEA(135))) : nullptr;
     auto allow = ux ? reinterpret_cast<AllowDarkFn>(GetProcAddress(ux, MAKEINTRESOURCEA(133))) : nullptr;
     if (setMode) setMode(2);   // ForceDark (undocumented, used widely for dark scrollbars)
-    const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
+    const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
     for (int id : combos) {
         HWND c = GetDlgItem(dlg, id);
         SetWindowSubclass(c, ComboProc, 1, 0);
@@ -968,7 +993,7 @@ static void ApplyWindowTheme(HWND dlg)
 }
 
 static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
-static bool IsCombo(int id) { return id == IDC_FPS || id == IDC_MENUFPS || id == IDC_KEEPCUTS || id == IDC_KEEPBODIES || id == IDC_INTRO || id == IDC_RES || id == IDC_SSFACTOR || id == IDC_SHAKE; }
+static bool IsCombo(int id) { return id == IDC_FPS || id == IDC_MENUFPS || id == IDC_KEEPCUTS || id == IDC_KEEPBODIES || id == IDC_INTRO || id == IDC_THEME || id == IDC_RES || id == IDC_SSFACTOR || id == IDC_SHAKE; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
     HWND h = GetDlgItem(dlg, id);
@@ -1011,7 +1036,7 @@ static void DrawSlash(Graphics& g, PointF A, PointF B, REAL grow, REAL a, REAL s
     if (a <= 0 || grow <= 0) return;
     const PointF E(A.X + (B.X - A.X) * grow, A.Y + (B.Y - A.Y) * grow);
     struct { REAL width; COLORREF c; BYTE a; } layers[] = {
-        { 22, kAccent, 45 }, { 10, RGB(120, 210, 255), 110 }, { 4, RGB(225, 245, 255), 230 }, { 1.6f, RGB(255, 255, 255), 255 } };
+        { 22, kAccent, 45 }, { 10, kSlashGlow, 110 }, { 4, kSlashCore, 230 }, { 1.6f, RGB(255, 255, 255), 255 } };
     for (auto& l : layers) {
         Pen p(C(l.c, BYTE(l.a * Clamp01(a))), l.width * scale);
         p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
@@ -1038,7 +1063,8 @@ static void DrawSparks(Graphics& g, PointF A, PointF B, REAL age, unsigned seed,
         const REAL rad = (1 - k) * 2.6f + 0.6f;
         const BYTE al = BYTE(255 * (1 - k));
         SolidBrush s(ember ? Color(al, 255, BYTE(190 - 120 * k), BYTE(80 - 60 * k))
-                           : Color(al, BYTE(200 - 80 * k), BYTE(240 - 60 * k), 255));
+                           : g_theme == 1 ? Color(al, 255, BYTE(120 - 60 * k), BYTE(110 - 60 * k))
+                                         : Color(al, BYTE(200 - 80 * k), BYTE(240 - 60 * k), 255));
         g.FillEllipse(&s, px - rad, py - rad, 2 * rad, 2 * rad);
     }
 }
@@ -1083,14 +1109,17 @@ static void DrawSplit(Graphics& g, Bitmap* img, PointF A, PointF B, REAL slide, 
     SetWindowClip(g);
 }
 
-// Fiery trail (orange/yellow, like the key art) for the big opening cut.
+// Fiery trail for the big opening cut: orange/yellow like the key art, or blood red with the Sam theme.
 static void DrawFireSlash(Graphics& g, PointF A, PointF B, REAL grow, REAL a, REAL scale)
 {
     if (a <= 0 || grow <= 0) return;
     const PointF E(A.X + (B.X - A.X) * grow, A.Y + (B.Y - A.Y) * grow);
+    const bool red = g_theme == 1;
     struct { REAL width; Color c; } layers[] = {
-        { 46, Color(BYTE(40 * a), 255, 110, 20) }, { 26, Color(BYTE(90 * a), 255, 150, 40) },
-        { 12, Color(BYTE(170 * a), 255, 205, 90) }, { 5, Color(BYTE(235 * a), 255, 245, 200) },
+        { 46, red ? Color(BYTE(40 * a), 200, 10, 18) : Color(BYTE(40 * a), 255, 110, 20) },
+        { 26, red ? Color(BYTE(90 * a), 235, 30, 36) : Color(BYTE(90 * a), 255, 150, 40) },
+        { 12, red ? Color(BYTE(170 * a), 255, 80, 76) : Color(BYTE(170 * a), 255, 205, 90) },
+        { 5, red ? Color(BYTE(235 * a), 255, 205, 198) : Color(BYTE(235 * a), 255, 245, 200) },
         { 2, Color(BYTE(255 * a), 255, 255, 255) } };
     for (auto& l : layers) {
         Pen p(l.c, l.width * scale);
@@ -1119,7 +1148,7 @@ static void DrawEmbers(Graphics& g, PointF A, PointF B, REAL age, unsigned seed,
         const REAL px = A.X + (B.X - A.X) * pos + vx * e;
         const REAL py = A.Y + (B.Y - A.Y) * pos + vy * e + reach * 0.35f * k * k;
         const BYTE al = BYTE(255 * (1 - k));
-        const Color c(al, 255, BYTE(230 - 120 * k), BYTE(120 - 100 * k));
+        const Color c = g_theme == 1 ? Color(al, 255, BYTE(110 - 80 * k), BYTE(95 - 75 * k)) : Color(al, 255, BYTE(230 - 120 * k), BYTE(120 - 100 * k));
         if (streak) {   // short motion streak in the direction of travel
             Pen p(c, size * 0.8f);
             p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
@@ -1226,12 +1255,14 @@ static void RenderIntroFrame(Graphics& g, REAL ms)
         if (flash > 0) {
             for (int i = 0; i < 8; ++i) {   // soft glow: stacked translucent bands, brightest at the cut
                 const REAL f = REAL(i) / 7;
-                Pen band(Color(BYTE(16 * flash), 255, BYTE(140 + 90 * f), BYTE(40 + 110 * f)), H * (0.50f - 0.46f * f) * (0.7f + 0.3f * flash));
+                const Color bc = g_theme == 1 ? Color(BYTE(16 * flash), 255, BYTE(40 + 120 * f), BYTE(40 + 110 * f))
+                                              : Color(BYTE(16 * flash), 255, BYTE(140 + 90 * f), BYTE(40 + 110 * f));
+                Pen band(bc, H * (0.50f - 0.46f * f) * (0.7f + 0.3f * flash));
                 g.DrawLine(&band, A, B);
             }
             const REAL pop = 1 - Clamp01((age - 80) / 90);
             if (pop > 0) {
-                SolidBrush f(Color(BYTE(150 * pop * pop), 255, 250, 235));
+                SolidBrush f(g_theme == 1 ? Color(BYTE(150 * pop * pop), 255, 228, 224) : Color(BYTE(150 * pop * pop), 255, 250, 235));
                 g.FillRectangle(&f, M, M, W, H);
             }
         }
@@ -1421,7 +1452,7 @@ static void WriteDefaults()
     WriteInt(L"Debris", L"KeepCorpses", cfg::kKeepCorpses);
     WriteInt(L"Debris", L"LogDebris", cfg::kLogDebris);
     WriteInt(L"Launcher", L"Intro", cfg::kIntro);
-    WriteInt(L"Launcher", L"Sound", cfg::kSound);
+    WriteInt(L"Launcher", L"Sound", cfg::kSound);   // no Theme: the first start asks for one
     WriteInt(L"PhotoMode", L"Enabled", cfg::kPhotoMode);
     WriteInt(L"PhotoMode", L"Key", cfg::kPhotoKey);
     WriteInt(L"PhotoMode", L"SpeedCmPerSec", cfg::kPhotoSpeed);
@@ -1488,6 +1519,10 @@ static void Load(HWND dlg)
     AddItem(shake, L"Low", 25);
     AddItem(shake, L"Off", 0);
     SelectValue(shake, ReadInt(L"Display", L"ScreenShake", cfg::kScreenShake));
+    HWND theme = GetDlgItem(dlg, IDC_THEME);
+    AddItem(theme, L"Raiden (blue)", 0);
+    AddItem(theme, L"Jetstream Sam (red)", 1);
+    SelectValue(theme, g_theme);
     HWND intro = GetDlgItem(dlg, IDC_INTRO);
     AddItem(intro, L"Flurry of cuts", 2);
     AddItem(intro, L"Single cut", 1);
@@ -1611,6 +1646,7 @@ static void Save(HWND dlg)
     WriteInt(L"Debris", L"KeepLastCuts", SelectedValue(GetDlgItem(dlg, IDC_KEEPCUTS)));
     WriteInt(L"Debris", L"KeepCorpses", SelectedValue(GetDlgItem(dlg, IDC_KEEPBODIES)));
     WriteInt(L"Launcher", L"Intro", SelectedValue(GetDlgItem(dlg, IDC_INTRO)));
+    WriteInt(L"Launcher", L"Theme", SelectedValue(GetDlgItem(dlg, IDC_THEME)));
     WriteInt(L"Cheats", L"InfiniteHealth", GetToggle(dlg, IDC_CH_HEALTH));
     WriteInt(L"Cheats", L"InfiniteFuelCells", GetToggle(dlg, IDC_CH_FUEL));
     WriteInt(L"Cheats", L"InfiniteRepairItems", GetToggle(dlg, IDC_CH_ITEMS));
@@ -1686,6 +1722,18 @@ static void LoadLog(HWND dlg)
 static void UpdateStatus(HWND dlg)
 {
     SetDlgItemTextW(dlg, IDC_HINT, g_dirty ? L"\x25CF  Unsaved changes" : L"\x2713  Settings saved");
+}
+
+// Theme picked in the combo: recolour at once (the opening animation's cuts follow it).
+static void ApplyTheme(HWND dlg, int theme)
+{
+    if (theme == g_theme) return;
+    SetThemeColors(theme);
+    if (g_accentBrush) DeleteObject(g_accentBrush);
+    g_accentBrush = CreateSolidBrush(kAccent);
+    delete g_bannerBmp;   // the banner is rendered once per size with the accent tint
+    g_bannerBmp = nullptr;
+    RedrawWindow(dlg, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 static void MarkDirty(HWND dlg)
@@ -1778,8 +1826,188 @@ static void AddTooltips(HWND dlg)
     }
 }
 
+// ---------------------------------------------------------------------------
+// First start: no [Launcher] Theme in the ini yet, so a small window asks for one before the intro.
+// Two cards (Raiden / Jetstream Sam) with a preview of each theme's cuts; mouse, arrow keys,
+// Enter, 1 / 2. Closing it picks Raiden. The choice can be changed later on the Launcher page.
+// ---------------------------------------------------------------------------
+struct ThemePick { int hot = -1, choice = -1; RECT card[2] = {}; bool tracking = false; };
+static ThemePick g_pick;
+
+static void PaintThemePicker(HWND w)
+{
+    PAINTSTRUCT ps;
+    HDC wdc = BeginPaint(w, &ps);
+    RECT rc;
+    GetClientRect(w, &rc);
+    const int W = rc.right, H = rc.bottom;
+    HDC dc = CreateCompatibleDC(wdc);
+    HBITMAP bmp = CreateCompatibleBitmap(wdc, W, H);
+    HGDIOBJ oldBmp = SelectObject(dc, bmp);
+    {
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.Clear(C(kBg));
+        static const COLORREF kAcc[2] = { RGB(0x1C, 0x9C, 0xEC), RGB(0xD9, 0x22, 0x2E) };
+        static const COLORREF kGlow[2] = { RGB(120, 210, 255), RGB(255, 55, 55) };
+        static const COLORREF kCore[2] = { RGB(225, 245, 255), RGB(255, 150, 140) };
+        for (int t = 0; t < 2; ++t) {
+            const RECT& r = g_pick.card[t];
+            const REAL x = REAL(r.left), y = REAL(r.top), cw = REAL(r.right - r.left), ch = REAL(r.bottom - r.top);
+            const bool hot = g_pick.hot == t;
+            GraphicsPath card;
+            AddRoundRect(card, x, y, cw, ch, REAL(S(10)));
+            SolidBrush fill(C(hot ? kFieldHi : kCard));
+            g.FillPath(&fill, &card);
+            Pen edge(C(hot ? kAcc[t] : kBorder), hot ? REAL(S(2)) : 1.0f);
+            g.DrawPath(&edge, &card);
+            // Preview: the theme's cuts crossing on a dark plate.
+            const REAL px = x + S(14), py = y + S(14), pw = cw - S(28), ph = ch * 0.56f;
+            GraphicsPath plate;
+            AddRoundRect(plate, px, py, pw, ph, REAL(S(6)));
+            SolidBrush pb(C(kBg));
+            g.FillPath(&pb, &plate);
+            g.SetClip(&plate);
+            const struct { REAL ax, ay, bx, by, s; } cuts[4] = {
+                { 0.05f, 0.85f, 0.95f, 0.15f, 1.0f }, { 0.15f, 0.05f, 0.70f, 0.98f, 0.6f },
+                { 0.55f, 0.02f, 0.98f, 0.80f, 0.5f }, { 0.02f, 0.40f, 0.60f, 0.95f, 0.45f } };
+            for (const auto& c : cuts) {
+                const PointF A(px + pw * c.ax, py + ph * c.ay), B(px + pw * c.bx, py + ph * c.by);
+                struct { REAL width; COLORREF col; BYTE a; } layers[4] = {
+                    { 20, kAcc[t], 40 }, { 9, kGlow[t], 110 }, { 3.5f, kCore[t], 230 }, { 1.4f, RGB(255, 255, 255), 255 } };
+                for (auto& l : layers) {
+                    Pen p(C(l.col, l.a), l.width * c.s * g_scale);
+                    p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound);
+                    g.DrawLine(&p, A, B);
+                }
+            }
+            g.ResetClip();
+            SolidBrush band(C(kAcc[t]));   // accent bar under the preview
+            g.FillRectangle(&band, px, py + ph + S(12), REAL(S(4)), REAL(S(40)));
+        }
+    }
+    DrawTextIn(dc, L"Choose a theme", { S(28), S(20), W - S(28), S(56) }, g_titleFont, kText, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextIn(dc, L"It colours the launcher and its opening cuts.", { S(28), S(56), W - S(28), S(80) }, g_tagFont, kMuted, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    static const wchar_t* const kName[2] = { L"Raiden", L"Jetstream Sam" };
+    static const wchar_t* const kSub[2] = { L"Electric blue", L"Red" };
+    for (int t = 0; t < 2; ++t) {
+        const RECT& r = g_pick.card[t];
+        const int top = r.top + S(14) + int((r.bottom - r.top) * 0.56f) + S(10);
+        DrawTextIn(dc, kName[t], { r.left + S(26), top, r.right - S(14), top + S(26) }, g_navFont, kText, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        DrawTextIn(dc, kSub[t], { r.left + S(26), top + S(24), r.right - S(14), top + S(44) }, g_descFont, kMuted, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    }
+    DrawTextIn(dc, L"You can change it later: Launcher \x2192 Appearance.", { S(28), H - S(40), W - S(28), H - S(14) }, g_descFont, kDim, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    BitBlt(wdc, 0, 0, W, H, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    EndPaint(w, &ps);
+}
+
+static LRESULT CALLBACK ThemePickProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_PAINT:
+        PaintThemePicker(w);
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_MOUSEMOVE: {
+        if (!g_pick.tracking) {
+            TRACKMOUSEEVENT tme = { sizeof tme, TME_LEAVE, w, 0 };
+            g_pick.tracking = TrackMouseEvent(&tme) != FALSE;
+        }
+        const POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        int hot = -1;
+        for (int t = 0; t < 2; ++t) if (PtInRect(&g_pick.card[t], pt)) hot = t;
+        if (hot != g_pick.hot && hot >= 0) { g_pick.hot = hot; InvalidateRect(w, nullptr, FALSE); }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        g_pick.tracking = false;
+        return 0;
+    case WM_SETCURSOR: {
+        POINT pt;
+        GetCursorPos(&pt);
+        ScreenToClient(w, &pt);
+        for (int t = 0; t < 2; ++t)
+            if (PtInRect(&g_pick.card[t], pt)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
+        break;
+    }
+    case WM_LBUTTONUP: {
+        const POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        for (int t = 0; t < 2; ++t) if (PtInRect(&g_pick.card[t], pt)) g_pick.choice = t;
+        return 0;
+    }
+    case WM_NCHITTEST: {   // drag by the empty area, like the launcher
+        const LRESULT hit = DefWindowProcW(w, msg, wp, lp);
+        POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(w, &pt);
+        if (hit == HTCLIENT && !PtInRect(&g_pick.card[0], pt) && !PtInRect(&g_pick.card[1], pt)) return HTCAPTION;
+        return hit;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_LEFT || wp == VK_RIGHT || wp == VK_TAB) { g_pick.hot = g_pick.hot == 0 ? 1 : 0; InvalidateRect(w, nullptr, FALSE); }
+        else if (wp == VK_RETURN || wp == VK_SPACE) g_pick.choice = g_pick.hot < 0 ? 0 : g_pick.hot;
+        else if (wp == '1' || wp == VK_NUMPAD1) g_pick.choice = 0;
+        else if (wp == '2' || wp == VK_NUMPAD2) g_pick.choice = 1;
+        else if (wp == VK_ESCAPE) g_pick.choice = 0;
+        return 0;
+    case WM_CLOSE:
+        g_pick.choice = 0;
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+
+// Shows the picker over `owner` (still invisible) and waits for a choice: 0 = Raiden, 1 = Sam.
+static int PickTheme(HWND owner)
+{
+    static bool registered = false;
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    if (!registered) {
+        WNDCLASSW wc = {};
+        wc.lpfnWndProc = ThemePickProc;
+        wc.hInstance = inst;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.hIcon = (HICON)SendMessageW(owner, WM_GETICON, ICON_BIG, 0);
+        wc.lpszClassName = L"HfbThemePick";
+        registered = RegisterClassW(&wc) != 0;
+        if (!registered) return 0;
+    }
+    g_pick = ThemePick();
+    const int w = S(600), h = S(372);
+    RECT orc;
+    GetWindowRect(owner, &orc);
+    const int x = (orc.left + orc.right - w) / 2, y = (orc.top + orc.bottom - h) / 2;
+    const int cw = (w - S(28) * 2 - S(20)) / 2, top = S(96), bottom = h - S(54);
+    g_pick.card[0] = { S(28), top, S(28) + cw, bottom };
+    g_pick.card[1] = { S(28) + cw + S(20), top, w - S(28), bottom };
+    HWND p = CreateWindowExW(WS_EX_APPWINDOW, L"HfbThemePick", L"HF Blade", WS_POPUP, x, y, w, h, owner, nullptr, inst, nullptr);
+    if (!p) return 0;
+    const DWORD round = 2;   // DWMWCP_ROUND
+    DwmSetWindowAttribute(p, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);
+    const COLORREF border = kBorder;
+    DwmSetWindowAttribute(p, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
+    ShowWindow(p, SW_SHOW);
+    SetForegroundWindow(p);
+    SetFocus(p);
+    MSG m = {};
+    bool quit = false;
+    while (g_pick.choice < 0) {
+        const BOOL r = GetMessageW(&m, nullptr, 0, 0);
+        if (r <= 0) { quit = r == 0; break; }
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+    DestroyWindow(p);
+    if (quit) PostQuitMessage(int(m.wParam));
+    return g_pick.choice == 1 ? 1 : 0;
+}
+
 static const UINT WM_APP_INTRO = WM_APP + 1;
 static bool g_dumpIntro = false;
+static bool g_firstRun = false;   // no theme chosen yet
 static int  g_introMode = 2;
 
 static void ApplySound(HWND dlg, bool on)
@@ -1821,6 +2049,8 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
     case WM_INITDIALOG: {
         g_dlg = dlg;
         SizeWindow(dlg);
+        g_firstRun = ReadInt(L"Launcher", L"Theme", -1) < 0;
+        SetThemeColors(g_firstRun ? cfg::kTheme : ReadInt(L"Launcher", L"Theme", cfg::kTheme));
         g_bgBrush = CreateSolidBrush(kBg);
         g_cardBrush = CreateSolidBrush(kCard);
         g_accentBrush = CreateSolidBrush(kAccent);
@@ -1847,7 +2077,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         for (int id : statics) SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_EASEVAL, WM_SETFONT, (WPARAM)g_btnFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_LOGVIEW, WM_SETFONT, (WPARAM)g_monoFont, FALSE);
-        const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
+        const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
         for (int id : combos) {
             SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
             SendDlgItemMessageW(dlg, id, CB_SETITEMHEIGHT, (WPARAM)-1, S(20));
@@ -1877,6 +2107,14 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         return FALSE;
     }
     case WM_APP_INTRO:
+        if (g_firstRun && !g_dumpIntro) {   // first start: ask for a theme, save it, then play the intro in it
+            g_firstRun = false;
+            const int t = PickTheme(dlg);
+            WriteInt(L"Launcher", L"Theme", t);
+            SelectValue(GetDlgItem(dlg, IDC_THEME), t);
+            ApplyTheme(dlg, t);
+            SetForegroundWindow(dlg);
+        }
         StartIntro(dlg, g_introMode, g_dumpIntro);
         return TRUE;
     case WM_NCHITTEST:   // borderless: drag the window by any empty area (child controls get their own hits)
@@ -1970,6 +2208,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         if (IsCombo(id) && (code == CBN_SELCHANGE || code == CBN_DROPDOWN || code == CBN_CLOSEUP)) {
             if (code == CBN_SELCHANGE) {
                 if (id == IDC_RES || id == IDC_SSFACTOR) UpdateResInfo(dlg);
+                if (id == IDC_THEME) ApplyTheme(dlg, SelectedValue(GetDlgItem(dlg, IDC_THEME)));
                 MarkDirty(dlg);
             }
             InvalidateRect((HWND)lp, nullptr, FALSE);

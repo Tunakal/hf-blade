@@ -117,6 +117,8 @@ BEGIN
     CONTROL         "Infinite Repair Units and Electrolyte packs", IDC_CH_ITEMS, "Button", BTN, 0, 0, 10, 10
 
     // Launcher
+    LTEXT           "Theme", IDC_L_THEME, 0, 0, 10, 10, LBL
+    COMBOBOX        IDC_THEME, 0, 0, 10, 10, CB_STYLE
     LTEXT           "Opening animation", IDC_L_INTRO, 0, 0, 10, 10, LBL
     COMBOBOX        IDC_INTRO, 0, 0, 10, 10, CB_STYLE
     CONTROL         "Preview", IDC_PREVIEW, "Button", BTN, 0, 0, 10, 10
