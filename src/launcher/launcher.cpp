@@ -1425,6 +1425,8 @@ static void WriteDefaults()
     WriteInt(L"PhotoMode", L"Enabled", cfg::kPhotoMode);
     WriteInt(L"PhotoMode", L"Key", cfg::kPhotoKey);
     WriteInt(L"PhotoMode", L"SpeedCmPerSec", cfg::kPhotoSpeed);
+    WriteInt(L"PhotoMode", L"MouseSensitivity", cfg::kPhotoMouseSens);
+    WriteInt(L"PhotoMode", L"MouseInvertY", cfg::kPhotoInvertY);
     WriteInt(L"WeaponSwitch", L"Enabled", cfg::kWeaponSwitch);
     WriteInt(L"WeaponSwitch", L"PadButton", cfg::kWeaponSwitchPad);
     WriteInt(L"WeaponSwitch", L"Key", cfg::kWeaponSwitchKey);

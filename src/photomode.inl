@@ -10,6 +10,8 @@
 //    before it we write eye/target/up/FOV into the main camera 0x1bea1d0, so view, projection,
 //    view-proj and the culling frustum all follow.
 //  - HUD: the render-queue executor 0xf9ae10 skips the draw items of the five UI layers.
+//  - Mouse: the end of the game's DirectInput mouse poll 0xdd9710 adds its deltas to our counters and
+//    zeroes them for the game; the photo tick drains them (look, wheel = FOV).
 //  Threads: input and state are updated on the main thread (after Present); the camera hook runs on
 //  the game-logic thread and reads a locked snapshot.
 // ---------------------------------------------------------------------------
@@ -28,6 +30,11 @@ static const uintptr_t VA_SND_POST      = 0x00E5E050;   // uint32 __cdecl (const
 static const uintptr_t VA_SND_POST_BGM  = 0x00E5E1B0;   // uint32 __cdecl (const char*)
 static const uint8_t   kSndPostOrig[]   = { 0x83, 0xEC, 0x0C, 0x8B, 0x44, 0x24, 0x10, 0x8B, 0x4C, 0x24, 0x14 };
 static const uint8_t   kSndPostBgmOrig[] = { 0x8B, 0x44, 0x24, 0x04, 0x56, 0x6A, 0x00, 0x50, 0xE8 };
+// The game's DirectInput mouse poll 0xdd9710 ends in "MOV [0x1dd07f8], 1; RET" after GetDeviceState filled
+// a DIMOUSESTATE at 0x1dd06d0 (non-exclusive, relative axes: lX/lY/lZ are this poll's deltas).
+static const uintptr_t VA_MOUSE_POLL_END = 0x00DD97E7;
+static const uintptr_t VA_MOUSE_STATE    = 0x01DD06D0;
+static const uintptr_t VA_MOUSE_VALID    = 0x01DD07F8;
 typedef uint32_t (__cdecl* SndPostFn)(const char*, uint32_t);
 typedef uint32_t (__cdecl* SndPostBgmFn)(const char*);
 static SndPostFn    g_sndPost = nullptr;
@@ -60,6 +67,9 @@ static volatile LONG g_photoRestoreFov = 0; // write g_photoSavedFov once after 
 static float    g_photoSavedFov = 0;
 static int      g_photoKey = VK_F10, g_photoEnabled = 1;
 static float    g_photoSpeed = 4.0f;        // m/s
+static bool     g_photoMouse = false;       // mouse poll hooked
+static float    g_photoMouseSens = 1.0f;    // [PhotoMode] MouseSensitivity / 100
+static bool     g_photoInvertY = false;     // [PhotoMode] MouseInvertY
 
 extern "C" {
     uintptr_t g_viewBuildAddr = 0;
@@ -68,6 +78,9 @@ extern "C" {
     uint32_t  g_uiLayerMask[4] = { 0, 0x40000000u, 0, 0x2C3u };   // layers 0x3e, 0x60, 0x61, 0x66 (map marker), 0x67, 0x69
     uint32_t  g_uiLayerSeen[4] = {};        // layers that queued draw items while the HUD was hidden
     uintptr_t g_uiExecCont = 0, g_uiExecSkip = 0;
+    volatile LONG g_photoMouseOn = 0;       // collect mouse deltas (logic thread adds, main thread drains)
+    volatile LONG g_photoMouseDx = 0, g_photoMouseDy = 0, g_photoMouseDz = 0;
+    uintptr_t g_mouseStateAddr = 0, g_mouseValidAddr = 0;
 }
 
 // Free-camera state (main thread only).
@@ -163,6 +176,36 @@ extern "C" __declspec(naked) void PhotoUiExecHook()
     }
 }
 
+// Replaces "MOV [0x1dd07f8], 1; RET" at the end of the mouse poll: add this poll's deltas to our
+// counters while photo mode is on, then do the original store and return.
+extern "C" __declspec(naked) void PhotoMousePollHook()
+{
+    __asm {
+        push  eax
+        push  ecx
+        cmp   dword ptr [g_photoMouseOn], 0
+        je    done
+        mov   eax, dword ptr [g_mouseStateAddr]
+        mov   ecx, dword ptr [eax]
+        lock add dword ptr [g_photoMouseDx], ecx
+        mov   ecx, dword ptr [eax + 4]
+        lock add dword ptr [g_photoMouseDy], ecx
+        mov   ecx, dword ptr [eax + 8]
+        lock add dword ptr [g_photoMouseDz], ecx
+        xor   ecx, ecx               // the game sees a still mouse with no buttons
+        mov   dword ptr [eax], ecx
+        mov   dword ptr [eax + 4], ecx
+        mov   dword ptr [eax + 8], ecx
+        mov   dword ptr [eax + 0x0C], ecx
+    done:
+        mov   eax, dword ptr [g_mouseValidAddr]
+        mov   dword ptr [eax], 1
+        pop   ecx
+        pop   eax
+        ret
+    }
+}
+
 static void PhotoPublish()
 {
     const float cp = cosf(g_pm.pitch);
@@ -200,6 +243,10 @@ static void PhotoEnter()
     g_photoBlockInput = 1;
     g_photoHideUi = 1;
     g_photoActive = 1;
+    InterlockedExchange(&g_photoMouseDx, 0);
+    InterlockedExchange(&g_photoMouseDy, 0);
+    InterlockedExchange(&g_photoMouseDz, 0);
+    g_photoMouseOn = g_photoMouse ? 1 : 0;
     PhotoAudio(true);
     memset(g_uiLayerSeen, 0, sizeof g_uiLayerSeen);
     Log("photo mode: on (eye %.2f %.2f %.2f, fov %.3f)", g_pm.eye.x, g_pm.eye.y, g_pm.eye.z, g_pm.fov);
@@ -208,6 +255,7 @@ static void PhotoEnter()
 static void PhotoExit()
 {
     g_photoActive = 0;
+    g_photoMouseOn = 0;
     g_photoRestoreFov = 1;
     g_photoHideUi = 0;
     if (g_pm.huntLayer >= 0) {   // undo the layer-hunt test bit
@@ -307,6 +355,20 @@ static void PhotoTick(float dt)
     const float lookRate = 1.8f;   // rad/s at full stick
     g_pm.yaw -= look_x * lookRate * dt;
     g_pm.pitch += look_y * lookRate * dt;
+
+    // Mouse: always-on look (no cursor UI in photo mode), wheel = FOV. Deltas are collected by the
+    // game's own poll, so they are drained even when the window is not in front (then dropped).
+    const LONG mdx = InterlockedExchange(&g_photoMouseDx, 0);
+    const LONG mdy = InterlockedExchange(&g_photoMouseDy, 0);
+    const LONG mdz = InterlockedExchange(&g_photoMouseDz, 0);
+    if (fg && g_photoMouse) {
+        // 0.12 degrees per count at the entry FOV; slower when zoomed in so aiming stays precise.
+        const float base = g_photoSavedFov > 0.1f ? g_photoSavedFov : 0.8727f;
+        const float perCount = 0.0021f * g_photoMouseSens * (g_pm.fov / base);
+        g_pm.yaw -= mdx * perCount;
+        g_pm.pitch -= (g_photoInvertY ? -mdy : mdy) * perCount;
+        g_pm.fov *= expf(-(mdz / 120.0f) * 0.08f);   // one notch: about 8% narrower (wheel up = zoom in)
+    }
     if (g_pm.pitch > 1.55f) g_pm.pitch = 1.55f;
     if (g_pm.pitch < -1.55f) g_pm.pitch = -1.55f;
     g_pm.roll += roll * 1.2f * dt;
@@ -329,6 +391,9 @@ static void InstallPhotoMode(const char* ini)
     g_photoKey = GetPrivateProfileIntA("PhotoMode", "Key", cfg::kPhotoKey, ini);
     g_photoSpeed = GetPrivateProfileIntA("PhotoMode", "SpeedCmPerSec", cfg::kPhotoSpeed, ini) / 100.0f;
     g_photoMute = GetPrivateProfileIntA("PhotoMode", "PauseAudio", 1, ini);
+    int sens = GetPrivateProfileIntA("PhotoMode", "MouseSensitivity", cfg::kPhotoMouseSens, ini);
+    g_photoMouseSens = (sens < 10 ? 10 : sens > 400 ? 400 : sens) / 100.0f;
+    g_photoInvertY = GetPrivateProfileIntA("PhotoMode", "MouseInvertY", cfg::kPhotoInvertY, ini) != 0;
 
     bool ok = Matches("UiExec", VA_UI_EXEC, kUiExecOrig, sizeof kUiExecOrig);
     const struct { uintptr_t site, target; const char* name; } calls[] = {
@@ -347,6 +412,16 @@ static void InstallPhotoMode(const char* ini)
         g_sndPost = reinterpret_cast<SndPostFn>(VA_SND_POST + g_delta);
         g_sndPostBgm = reinterpret_cast<SndPostBgmFn>(VA_SND_POST_BGM + g_delta);
     } else Log("Photo mode: sound functions not matched; audio keeps playing.");
+    {   // mouse look: "MOV [0x1dd07f8], 1; RET" with the relocated address
+        uint8_t want[11] = { 0xC7, 0x05, 0, 0, 0, 0, 0x01, 0x00, 0x00, 0x00, 0xC3 };
+        *reinterpret_cast<uint32_t*>(want + 2) = uint32_t(VA_MOUSE_VALID + g_delta);
+        if (Matches("PhotoMouse", VA_MOUSE_POLL_END, want, sizeof want)) {
+            g_mouseStateAddr = VA_MOUSE_STATE + g_delta;
+            g_mouseValidAddr = VA_MOUSE_VALID + g_delta;
+            WriteJmp(VA_MOUSE_POLL_END, &PhotoMousePollHook, 10);
+            g_photoMouse = true;
+        } else Log("Photo mode: mouse poll not matched; no mouse look.");
+    }
     if (HMODULE xi = GetModuleHandleA("XINPUT1_3.dll"))
         g_xinputGet = reinterpret_cast<XInputGetStateFn>(GetProcAddress(xi, "XInputGetState"));
     g_viewBuildAddr = VA_VIEW_BUILD + g_delta;
@@ -362,5 +437,5 @@ static void InstallPhotoMode(const char* ini)
         const unsigned long l = strtoul(t, nullptr, 16);
         if (l < 128) { g_uiLayerMask[l >> 5] |= 1u << (l & 31); Log("Photo mode: also hiding UI layer 0x%02lX.", l); }
     }
-    Log("Photo mode: ready (key 0x%02X, gamepad %s).", g_photoKey, g_xinputGet ? "yes" : "no");
+    Log("Photo mode: ready (key 0x%02X, gamepad %s, mouse %s).", g_photoKey, g_xinputGet ? "yes" : "no", g_photoMouse ? "yes" : "no");
 }
