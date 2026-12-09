@@ -52,3 +52,5 @@
 #define IDC_LOGREFRESH 1073
 #define IDC_LOGFOLDER  1074
 #define IDC_VSYNC      1075
+#define IDC_L_THEME    1076
+#define IDC_THEME      1077

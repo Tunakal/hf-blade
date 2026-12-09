@@ -147,11 +147,13 @@ automatically on first start.
   - **Controller:** PlayStation button icons and the quick weapon switch;
   - **Photo Mode:** the controls;
   - **Cheats:** infinite health, fuel cells and repair items;
-  - **Launcher:** opening animation and sound;
+  - **Launcher:** theme, opening animation and sound;
   - **Log:** the last lines of `hfblade.log`.
 
-  Every setting has a short description under it. The opening animation can be a flurry of cuts, a single
-  cut or off, and has a preview button. **Save & Play** starts the game through Steam. Starting the
+  Every setting has a short description under it. The theme is Raiden's electric blue or Jetstream
+  Sam's red; the cuts of the opening animation take the same colour. The first start asks which one
+  you want (the Launcher page changes it later). The opening animation can be a
+  flurry of cuts, a single cut or off, and has a preview button. **Save & Play** starts the game through Steam. Starting the
   game from the Steam library also works, because the mod always reads the ini.
 - **In game:**
   - **F8** switches to the next FPS preset and saves it to the ini;

@@ -54,6 +54,7 @@ static const int kWeaponSwitchPad = 0x0002; // [WeaponSwitch] PadButton, XInput 
 static const int kWeaponSwitchKey = 0;      // [WeaponSwitch] Key, none
 static const int kSound        = 1;     // [Launcher] Sound: cut sound effects on/off
 static const int kIntro        = 2;     // [Launcher] Intro: 0 = off, 1 = single cut (classic), 2 = flurry
+static const int kTheme        = 0;     // [Launcher] Theme: 0 = Raiden (blue), 1 = Jetstream Sam (red)
 
 inline int ClampFps(int fps) { return fps < kMinFps ? kMinFps : fps > kMaxFps ? kMaxFps : fps; }
 
