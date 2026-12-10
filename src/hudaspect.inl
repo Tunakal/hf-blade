@@ -94,6 +94,29 @@ extern "C" __declspec(naked) void UiMtxOrthoHook()
 // The matrix for one quad. Shader kinds 1, 3 and 4 (+0x0C) draw a copy of the screen (blur, distortion), and a
 // 2D quad whose origin (world matrix at +0x20) is the top-left corner is the dimming behind menus: both cover
 // the screen and keep the game's matrix. The corner is not exact: the game shifts y by 1 to 2 pixels.
+// [Display] LogUiQuads=1 (diagnostic): log each distinct squeezed quad once, to find full-screen layers the test
+// below misses (2026-12-09: the red low-health tint stays in the 16:9 band on 16:10).
+static int g_logUiQuads = 0;
+static void LogUiQuad(const uint8_t* quad, int which, int kind)
+{
+    static uint32_t seen[512];
+    static int nSeen = 0;
+    const float* f = reinterpret_cast<const float*>(quad);
+    const uint32_t* u = reinterpret_cast<const uint32_t*>(quad);
+    uint32_t key = 2166136261u;
+    auto mix = [&](uint32_t v) { key = (key ^ v) * 16777619u; };
+    mix(uint32_t(which)); mix(uint32_t(kind)); mix(u[0x78 / 4]);
+    mix(uint32_t(int(f[0x50 / 4]))); mix(uint32_t(int(f[0x54 / 4])));
+    mix(uint32_t(int(f[0x20 / 4] * 100.0f))); mix(uint32_t(int(f[0x34 / 4] * 100.0f)));
+    for (int i = 0; i < nSeen; ++i) if (seen[i] == key) return;
+    if (nSeen >= _countof(seen)) return;
+    seen[nSeen++] = key;
+    Log("uiquad %d: mode=%d kind=%d type=%u vtbl=0x%08X pos=(%.1f, %.1f) m00=%.3f m11=%.3f tex=0x%08X "
+        "+60: %08X %08X %08X %08X %08X %08X %08X %08X", nSeen, which, kind, u[0x78 / 4],
+        unsigned(u[0] - g_delta), f[0x50 / 4], f[0x54 / 4], f[0x20 / 4], f[0x34 / 4], u[0x124 / 4],
+        u[0x60 / 4], u[0x64 / 4], u[0x68 / 4], u[0x6C / 4], u[0x70 / 4], u[0x74 / 4], u[0x7C / 4], u[0x80 / 4]);
+}
+
 extern "C" uintptr_t __cdecl UiQuadMatrix(const uint8_t* quad, int which)
 {
     const int kind = *reinterpret_cast<const int*>(quad + 0x0C);
@@ -102,6 +125,7 @@ extern "C" uintptr_t __cdecl UiQuadMatrix(const uint8_t* quad, int which)
         const float x = *reinterpret_cast<const float*>(quad + 0x50), y = *reinterpret_cast<const float*>(quad + 0x54);
         full = fabsf(x) < 3.0f && fabsf(y) < 3.0f;
     }
+    if (!full && g_logUiQuads) LogUiQuad(quad, which, kind);
     return full ? g_uiGame[which] : g_uiOurs[which];
 }
 
@@ -180,6 +204,7 @@ static bool UiCallsTo(const uintptr_t* sites, size_t n, uintptr_t target)
 static void InstallHudAspect(const char* ini)
 {
     if (!GetPrivateProfileIntA("Display", "HudAspect", cfg::kHudAspect, ini)) { Log("HUD aspect: off (HudAspect=0)."); return; }
+    g_logUiQuads = GetPrivateProfileIntA("Display", "LogUiQuads", 0, ini);
     bool ok = true;
     for (int i = 0; i < 3; ++i) {
         const uint32_t m = uint32_t(VA_UI_MTX[i] + g_delta);
