@@ -84,7 +84,8 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "HitTime": (0xC23957, bytes.fromhex("4889869C00000085C0")),
          "CombatSet": (0xC4D1A0, bytes.fromhex("837C2404005 68BF1".replace(" ",""))),
          "DropTarget": (0xB2E550, bytes.fromhex("56578BF98D8F94100000")),
-         "PhotoReset": (0xF9D116, bytes.fromhex("8B4240FFD0"))}   # IDirect3DDevice9::Reset call (photo-mode menu)
+         "PhotoReset": (0xF9D116, bytes.fromhex("8B4240FFD0")),   # IDirect3DDevice9::Reset call (photo-mode menu)
+         "P610Part": (0xD5BA75, bytes.fromhex("8B88B00700006A20E87E5BB9FF"))}   # crash guard: part call -> 0x8F1600
 # Fullscreen present parameters: opcode, relocated operand, immediate
 FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIntervalInit", 0xF982D2, "C705", 0x1F2061C, "01000000"),
               ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""),

@@ -129,6 +129,7 @@ extern "C" {
     uintptr_t g_clampResume = 0;
     uintptr_t g_fixedResume = 0;
     float     g_qteDecay = 0.01f;   // 0.01 per 60 fps frame, scaled by the frame multiplier (and ease)
+    int32_t   g_p610Skips = 0;      // InstallCrashGuards: P610 objects skipped because their part was gone
     int32_t   g_ticks60 = 1;        // whole 60 Hz ticks elapsed this frame (0/1 at 120 fps)
     int32_t   g_ticksDecay = 1;     // same, scaled by g_qteEase (mash-gauge decrement)
     int32_t   g_ticksSlow = 1;      // g_ticks60 above 60 fps, else 1 per frame as in vanilla (slow-mo counters)
@@ -954,6 +955,10 @@ extern "C" void __cdecl LimiterHook()
     TracePads();
     TraceState();
     TraceInput();
+    {   // InstallCrashGuards: say when the guard caught something (it would have been a crash)
+        static int32_t seen = 0;
+        if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
+    }
     UpdateFrameScalars();
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
     UpdateRepeatTick(mode30);
@@ -2266,6 +2271,45 @@ static void InstallGekko(const char* ini)
     Log("GEKKO: bodies and pieces explode as in vanilla (KeepGekko=0).");
 }
 
+// Crash guard (2026-12-09 crash, exe+0x4F1603): when the P610 phase script gets "P610_BOSS" (0xd5b9f0, vtable of
+// class P610) it walks every object of type 0xd0034 / 0xd0035 and calls a method on its part [obj+0x7b0] with no
+// null check. One such object had no part (probably cut: G), so 0x8f1600 read a vtable from address 0.
+// The guard skips only that call when the part is gone; the rest of the loop (hit sphere at the object) still runs.
+// Original at 0xd5ba75: MOV ECX,[EAX+0x7B0]; PUSH 0x20; CALL 0x8F1600 (thiscall, RET 4).
+static const uintptr_t VA_P610_PART = 0x00D5BA75;
+static const uint8_t kP610PartOrig[] = { 0x8B, 0x88, 0xB0, 0x07, 0x00, 0x00, 0x6A, 0x20, 0xE8 };
+static const uintptr_t VA_P610_PART_CALLEE = 0x008F1600;
+extern "C" {
+    uintptr_t g_p610Callee = 0, g_p610Resume = 0;
+}
+extern "C" __declspec(naked) void P610PartHook()
+{
+    __asm {
+        mov   ecx, dword ptr [eax + 0x7B0]
+        test  ecx, ecx
+        jz    gone
+        push  0x20
+        call  dword ptr [g_p610Callee]
+        jmp   dword ptr [g_p610Resume]
+    gone:
+        lock inc dword ptr [g_p610Skips]
+        jmp   dword ptr [g_p610Resume]
+    }
+}
+
+static void InstallCrashGuards()
+{
+    const uint8_t* p = At<uint8_t>(VA_P610_PART);
+    // rel32 is position-independent: site + 13 + rel gives the callee in the same (preferred-base) terms as the site.
+    const uint32_t callTarget = uint32_t(VA_P610_PART + 13 + *reinterpret_cast<const int32_t*>(p + 9));
+    if (Matches("P610Part", VA_P610_PART, kP610PartOrig, sizeof kP610PartOrig) && callTarget == VA_P610_PART_CALLEE) {
+        g_p610Callee = VA_P610_PART_CALLEE + g_delta;
+        g_p610Resume = VA_P610_PART + g_delta + 13;
+        WriteJmp(VA_P610_PART, &P610PartHook, 13);
+        Log("Crash guard: P610 boss start skips objects that lost their parts.");
+    } else Log("Crash guard: P610 signature not matched, not applied.");
+}
+
 #include "photomode.inl"
 #include "weaponswitch.inl"
 #include "shake.inl"
@@ -2325,6 +2369,7 @@ static void Install()
     InstallDebris(ini);
     InstallCorpses(ini);
     InstallGekko(ini);
+    InstallCrashGuards();
     InstallInputRepeat();
     InstallPhotoMode(ini);
     InstallWeaponSwitch(ini);
