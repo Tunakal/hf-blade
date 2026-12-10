@@ -1,7 +1,7 @@
 """Builds the release zip from build/ (run build.bat first): dist/HF-Blade-<version>.zip.
 
-The zip holds the files that go next to METAL GEAR RISING REVENGEANCE.exe, plus the README and the
-license. The version is read from src/version.h.
+The zip holds the files that go next to METAL GEAR RISING REVENGEANCE.exe, plus a plain-text quick start
+(docs/QUICKSTART.txt) and the license. The version is read from src/version.h.
 
 Usage: py -3 tools/make_release.py
 """
@@ -21,7 +21,7 @@ def main():
         ('build/hfblade-launcher.exe', 'hfblade-launcher.exe'),
         ('src/launcher/banner.jpg', 'hfblade-banner.jpg'),
         ('hfblade.ini', 'hfblade.ini'),
-        ('README.md', 'README.md'),
+        ('docs/QUICKSTART.txt', 'HF Blade - Read me.txt'),   # plain text: opens in Notepad, works offline
         ('LICENSE', 'LICENSE.txt'),
     ]
     missing = [src for src, _ in files if not os.path.isfile(os.path.join(ROOT, src))]

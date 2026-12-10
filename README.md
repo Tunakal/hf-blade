@@ -14,7 +14,7 @@ remaster-like experience:
 - an experimental quick boss-weapon switch on the D-pad (off by default);
 - optional PlayStation button icons for DualSense and DualShock players;
 - optional cheats (infinite health, fuel cells and repair items), switchable while you play;
-- a settings launcher with a Raiden (blue) or Jetstream Sam (red) theme.
+- a settings launcher in 11 languages, with a Raiden (blue) or Jetstream Sam (red) theme.
 
 **[Download](https://github.com/Tunakal/hf-blade/releases/latest)** ·
 **[Wiki](https://github.com/Tunakal/hf-blade/wiki)**: installation, photo mode, every setting, troubleshooting.
@@ -56,10 +56,14 @@ The settings launcher, in its Raiden and Jetstream Sam themes:
 To uninstall, delete those four files. Updating, requirements and other mods:
 [Installation](https://github.com/Tunakal/hf-blade/wiki/Installation).
 
+**Steam Deck / Linux (Proton):** also set the game's launch options in Steam to
+`WINEDLLOVERRIDES="dinput8=n,b" %command%`, so Proton loads the mod's `dinput8.dll`. Not tested by the author yet.
+
 ## Using it
 
 - **Launcher:** `hfblade-launcher.exe` edits `hfblade.ini`. Every setting has a description under it.
-  The full list, with defaults: [Settings](https://github.com/Tunakal/hf-blade/wiki/Settings).
+  Its Play page also shows what the mod reported the last time the game started (active, or which
+  check failed). The full list, with defaults: [Settings](https://github.com/Tunakal/hf-blade/wiki/Settings).
 - **In game:** **F8** cycles the FPS presets, **F9** switches to the original 60/30 fps and back,
   **F10** opens the photo mode.
 - **Photo mode:** the world freezes and the camera comes loose. A menu holds the camera, time and view
@@ -81,7 +85,7 @@ The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
 1. **Frame rate.** The multiplier's minimum is lowered to `60 / TargetFPS`, and the game's 30/60 limiter
    is replaced with a precise one. Fullscreen uses the screen's own refresh rate.
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
-   slow-downs and hit-stop, jumps, the camera turn speed and menu auto-repeat.
+   slow-downs and hit-stop, jumps, the camera turn speed, menu auto-repeat and turning models in menus.
 3. **Wide screens.** The "1920x1080" option is rendered at your screen's size with an aspect-correct
    FOV. The HUD keeps its 16:9 proportions, and camera shake can be reduced.
 4. **Debris and bodies** of your last cuts and kills stay on the ground (GEKKOs still explode).

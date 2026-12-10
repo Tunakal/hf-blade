@@ -1,0 +1,59 @@
+HF Blade - quick start
+======================
+
+An open-source enhancement mod for METAL GEAR RISING: REVENGEANCE (PC, Steam):
+high frame rate with real-time game speed, wide screens, persistent debris and bodies, a photo mode.
+
+Full guide (every setting, photo mode, troubleshooting): https://github.com/Tunakal/hf-blade/wiki
+
+
+INSTALL
+-------
+1. In Steam, right-click the game > Manage > Browse local files.
+2. Copy dinput8.dll, hfblade.ini, hfblade-launcher.exe and hfblade-banner.jpg into that folder,
+   next to "METAL GEAR RISING REVENGEANCE.exe".
+3. Run hfblade-launcher.exe, pick your settings, then SAVE & PLAY.
+   Starting the game from Steam also works. The launcher follows your Windows language;
+   the globe button at its top right switches between 11 languages.
+4. In the game's graphics settings choose 1920x1080 and fullscreen. The mod renders it at your
+   screen's resolution, so 16:10 and ultrawide screens get a full picture.
+
+Updating: copy the new files over the old ones. Your hfblade.ini settings stay if you keep your copy.
+
+Steam Deck / Linux (Proton, not tested by the author): add this to the game's launch options in Steam,
+so the game loads the mod's dinput8.dll:
+    WINEDLLOVERRIDES="dinput8=n,b" %command%
+
+Uninstall: delete the four files (and hfblade.log).
+
+
+IN GAME
+-------
+F8    next frame-rate preset (saved to hfblade.ini)
+F9    original 60/30 fps and back (use it to check whether a problem comes from the high frame rate)
+F10   photo mode: the world freezes and the camera comes loose
+
+Photo mode:
+  Move            W A S D, Space / Ctrl up and down       (controller: left stick, RT / LT)
+  Look            mouse (menu open: hold the right button) (controller: right stick)
+  Zoom            mouse wheel                              (controller: D-pad up / down)
+  Step a frame    F         Slow motion   G                (controller: D-pad right / left)
+  Hide the menu   Tab                                      (controller: Back)
+  Hide the menu before you take the picture with F12 (Steam) or PrtSc (ReShade).
+
+
+IF SOMETHING IS WRONG
+---------------------
+- The launcher's Play page shows what the mod reported the last time the game started.
+  The Log page shows hfblade.log, which lists every patch, and any check that failed.
+- "Game exe not found": the launcher must be in the game folder.
+- The game stays at 60 fps: make sure V-Sync is not forced on by the driver or dgVoodoo.
+- Antivirus removed dinput8.dll: a false positive that some products show for DLL mods.
+  Add an exclusion for the game folder, or build the mod from source.
+- A PlayStation controller needs Steam Input or DS4Windows (the game reads only XInput).
+
+Report a problem: https://github.com/Tunakal/hf-blade/issues
+Attach hfblade.log, and say your graphics card, screen resolution and what happened.
+
+Patches live only in memory; game files and saves are never modified. Keep a backup of your save anyway.
+MIT license (LICENSE.txt). Not affiliated with Konami or PlatinumGames.
