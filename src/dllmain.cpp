@@ -72,6 +72,12 @@ static const uintptr_t VA_PROJ_CALLS[] = { 0x00985F6C, 0x00A28128, 0x00A460F6, 0
 // Mash-speed gauges: "FSUB dword [0x0163CCE0]" (0.01 per update) -> FSUB [g_qteDecay] (0.01 * mult).
 static const uintptr_t VA_QTE_FSUB[] = { 0x005AC120, 0x005AC5B3, 0x005AEEA5, 0x00840AC9, 0x008410FA };
 static const uintptr_t VA_QTE_DECAY_CONST = 0x0163CCE0;
+// Menu model viewers turn the model 5 degrees per frame while the stick is held: "FSUB/FADD dword [0x0163CF60]"
+// (0.0872665 rad, shared with ~500 other users, so only these operands move) -> [g_viewerStep] (5 deg * mult).
+static const struct { uintptr_t va; uint8_t modrm; } VA_VIEWER_SPIN[] = {
+    { 0x009BC305, 0x25 }, { 0x009BC338, 0x05 }, { 0x009C32C6, 0x05 }, { 0x009C3988, 0x25 },
+};
+static const uintptr_t VA_VIEWER_STEP_CONST = 0x0163CF60;
 // Integer gauge / timeout counters: 6-byte DEC/INC [ESI+disp32] -> CALL cave; NOP.
 static const uintptr_t VA_QTE_DEC948  = 0x006127B7; // DEC dword [ESI+0x948]
 static const uintptr_t VA_QTE_INC94C[] = { 0x00612782, 0x00611BA4 }; // INC dword [ESI+0x94C]
@@ -129,6 +135,7 @@ extern "C" {
     uintptr_t g_clampResume = 0;
     uintptr_t g_fixedResume = 0;
     float     g_qteDecay = 0.01f;   // 0.01 per 60 fps frame, scaled by the frame multiplier (and ease)
+    float     g_viewerStep = 0.0872665f;   // menu model viewer turn per frame: 5 degrees per original frame
     int32_t   g_p610Skips = 0;      // InstallCrashGuards: P610 objects skipped because their part was gone
     int32_t   g_ticks60 = 1;        // whole 60 Hz ticks elapsed this frame (0/1 at 120 fps)
     int32_t   g_ticksDecay = 1;     // same, scaled by g_qteEase (mash-gauge decrement)
@@ -211,6 +218,7 @@ static void UpdateFrameScalars()
     g_easeNow = ease;
     g_camScale = (g_hfrOn && mult > 0.0f && mult < 1.0f) ? mult : 1.0f;
     g_qteDecay = 0.01f * mult * ease;
+    g_viewerStep = 0.0872665f * (mult > 0.0f ? mult : 1.0f);
     acc += mult;
     const int ticks = int(acc);
     acc -= ticks;
@@ -2423,6 +2431,26 @@ static void Install()
     }
     Log("Patched: TargetFPS=%d MenuFPS=%d minMult=%.3f fixedScale=%.3f ToggleKey=0x%02X PresetKey=0x%02X base=0x%08X",
         g_targetFps, g_menuFps, g_minMult, g_fixedScale, g_toggleKey, g_presetKey, (unsigned)base);
+
+    // Menu model viewers (stick turns the model): same turn speed at any frame rate. In the 30 fps mode the
+    // multiplier is 30/fps (FixedHook), in the 60 fps mode 60/fps, so 5 deg * mult keeps the original speed in both.
+    {
+        bool spinOk = true;
+        const uint32_t constAddr = uint32_t(VA_VIEWER_STEP_CONST + g_delta);
+        for (const auto& s : VA_VIEWER_SPIN) {
+            const uint8_t* p = At<uint8_t>(s.va);
+            if (!(p[0] == 0xD8 && p[1] == s.modrm && *reinterpret_cast<const uint32_t*>(p + 2) == constAddr)) {
+                Log("Signature mismatch at ViewerSpin (0x%08X): %02X %02X %08X", (unsigned)(s.va + g_delta), p[0], p[1],
+                    *reinterpret_cast<const uint32_t*>(p + 2));
+                spinOk = false;
+            }
+        }
+        if (spinOk) {
+            const uint32_t stepAddr = uint32_t(reinterpret_cast<uintptr_t>(&g_viewerStep));
+            for (const auto& s : VA_VIEWER_SPIN) WriteBytes(s.va + 2, &stepAddr, sizeof stepAddr);
+            Log("Menu model viewers: turn speed scaled to real time (%u sites).", (unsigned)_countof(VA_VIEWER_SPIN));
+        }
+    }
 
     // Depends on LimiterHook updating g_qteDecay / g_ticks60 every frame.
     InstallQte(ini);

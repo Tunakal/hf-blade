@@ -99,8 +99,11 @@ CORPSE_CALLS = {0x940417: 0x5D8210, 0x5DDD26: 0x9FDDE0, 0x5DE049: 0x9FDDE0, 0x5D
 PHOTO_CALLS = {0xDB8097: 0xDB7E00, 0xA1E8A7: 0xDF7C00}   # view build, pad gate
 ACTOR_CALLS = (0x5DDFBE, 0x5DE4EE, 0x5E662E)   # -> 0xA8B7F0
 PROJ_CALLS = (0x985F6C, 0xA28128, 0xA460F6, 0xCACB8D, 0xCACC2D, 0xD1E43E, 0xD1E47C, 0xDE5B18, 0xF43CFB)
-RELOCATED = {"QteFsub%d" % i: (va, 0x0163CCE0) for i, va in
+RELOCATED = {"QteFsub%d" % i: (va, 0x0163CCE0, 0x25) for i, va in
              enumerate((0x5AC120, 0x5AC5B3, 0x5AEEA5, 0x840AC9, 0x8410FA))}
+# Menu model viewer turn: FSUB (modrm 0x25) / FADD (0x05) dword [0x0163CF60]
+RELOCATED.update({"ViewerSpin%d" % i: (va, 0x0163CF60, m) for i, (va, m) in
+                  enumerate(((0x9BC305, 0x25), (0x9BC338, 0x05), (0x9C32C6, 0x05), (0x9C3988, 0x25)))})
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
@@ -150,9 +153,9 @@ try:
     got = struct.unpack("<I", read(pi.hProcess, 0x1656CA0 + delta, 4))[0]   # cTitleStart vtable slot 5
     want = (0x9A7220 + delta) & 0xFFFFFFFF
     print("TitleStartSlot 0x%08X %s" % (got, "OK" if got == want else "MISMATCH")); ok &= got == want
-    for name, (va, operand0) in RELOCATED.items():
+    for name, (va, operand0, modrm) in RELOCATED.items():
         got = read(pi.hProcess, va + delta, 6)
-        want = bytes([0xD8, 0x25]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
+        want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
     good_calls = 0
     for va in RATE_CALLS:
