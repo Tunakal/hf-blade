@@ -54,3 +54,6 @@
 #define IDC_VSYNC      1075
 #define IDC_L_THEME    1076
 #define IDC_THEME      1077
+#define IDC_L_LANG     1078
+#define IDC_LANG       1079
+#define IDC_LANGBTN    1080   // top bar: globe + language code, opens the language menu

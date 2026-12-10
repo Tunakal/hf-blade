@@ -64,6 +64,7 @@ BEGIN
     CONTROL         "Launcher", IDC_NAV0 + 6, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Log", IDC_NAV0 + 7, "Button", BTN, 0, 0, 10, 10
     CONTROL         "", IDC_MUTE, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Language", IDC_LANGBTN, "Button", BTN, 0, 0, 10, 10
     CONTROL         "", IDC_XMIN, "Button", BS_OWNERDRAW, 0, 0, 10, 10
     CONTROL         "", IDC_XCLOSE, "Button", BS_OWNERDRAW, 0, 0, 10, 10
 
@@ -119,6 +120,8 @@ BEGIN
     // Launcher
     LTEXT           "Theme", IDC_L_THEME, 0, 0, 10, 10, LBL
     COMBOBOX        IDC_THEME, 0, 0, 10, 10, CB_STYLE
+    LTEXT           "Language", IDC_L_LANG, 0, 0, 10, 10, LBL
+    COMBOBOX        IDC_LANG, 0, 0, 10, 10, CB_STYLE
     LTEXT           "Opening animation", IDC_L_INTRO, 0, 0, 10, 10, LBL
     COMBOBOX        IDC_INTRO, 0, 0, 10, 10, CB_STYLE
     CONTROL         "Preview", IDC_PREVIEW, "Button", BTN, 0, 0, 10, 10
