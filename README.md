@@ -1,5 +1,10 @@
 # HF Blade
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wiki/Tunakal/hf-blade/images/hf-blade-1-sam-badlands.jpg" width="100%"
+       alt="Raiden and Jetstream Sam at sunset, a frame frozen and framed with HF Blade's photo mode">
+</p>
+
 An open-source enhancement mod for *METAL GEAR RISING: REVENGEANCE* (PC, Steam). The goal is a
 remaster-like experience:
 - high frame rate (60–360 fps) with real-time gameplay, QTE, Blade Mode, camera and menu timing;
@@ -18,6 +23,24 @@ remaster-like experience:
 > supersampling, the Sundowner shield QTE, persistent bodies and debris (including objective progress
 > and zandatsu), the photo mode and its menu, the boss-weapon switch and the cheats. Ultrawide is
 > untested. Keep a backup of your save.
+
+## Screenshots
+
+Taken in the game with the photo mode at 1920x1200 (16:10), with the menu hidden.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wiki/Tunakal/hf-blade/images/hf-blade-2-sundowner-rain.jpg" width="49%" alt="Raiden against Sundowner's shields in the rain">
+  <img src="https://raw.githubusercontent.com/wiki/Tunakal/hf-blade/images/hf-blade-3-mistral-rooftop.jpg" width="49%" alt="Mistral and Dwarf GEKKOs surround Raiden on the rooftop">
+  <img src="https://raw.githubusercontent.com/wiki/Tunakal/hf-blade/images/hf-blade-4-armstrong-fire.jpg" width="49%" alt="Raiden's charged slash sends Armstrong flying through the fire">
+  <img src="https://raw.githubusercontent.com/wiki/Tunakal/hf-blade/images/hf-blade-5-sam-blades.jpg" width="49%" alt="Raiden and Jetstream Sam lock blades at dusk">
+</p>
+
+The settings launcher, in its Raiden and Jetstream Sam themes:
+
+<p align="center">
+  <img src="docs/img/launcher-raiden.jpg" width="49%" alt="The settings launcher in the Raiden (blue) theme">
+  <img src="docs/img/launcher-sam.jpg" width="49%" alt="The settings launcher in the Jetstream Sam (red) theme">
+</p>
 
 ## Install
 
