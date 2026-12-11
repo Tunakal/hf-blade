@@ -419,6 +419,20 @@ Eighth run: bodies stay, but some pieces hung in the air. The first version jump
 Performance note (sixth run, from the log): at `TargetFPS=165` the game held 105–161 fps, so 165 is
 not stable natively on this machine. The multiplier tracked the real frame time correctly.
 
+### 14b. Kept pieces asleep in the air (memory read + static, 2026-12-11)
+
+Pieces cut in Blade Mode sometimes stayed in the air for good (with `KeepLastCuts`).
+- **Observed** in the paused game (read-only `ReadProcessMemory`): the 17 rigid bodies of the hanging pieces are one *inactive*
+  Havok island (world `[0x01885d20]`, inactive list `+0x34`), velocity 0, last stepped at 40.14 s of world time. The world was at 48.73 s.
+- **Cause:** Havok counts sleep in steps, and the game does one step per frame, `0x00931170(rate)`, dt = rate / 60.
+  - Body: counter byte at motion `+9`; every 4th step (and every 16th) it compares the position with a reference. A few checks below
+    2 cm (8 cm) make the body inactive. Three copies: `0x011e8a1f`, `0x011e9389`, `0x011e99cd`.
+  - World: counter `+0x32f` and the flags `+0x32d`, `+0x32e`. Two copies: `0x011b31ae`, `0x011be08c`.
+  - Blade Mode runs the world at 0.01 or 0.025, so falling pieces do not move 2 cm in those steps. Higher frame rates shrink the step
+    further. The original game has the same weakness, but deletes the pieces soon after.
+- **Patch** (`physsleep.inl`): the counters advance only when 1/60 s of game time has passed since the last count. Unslowed at 60 fps
+  this is the same as the original.
+
 ## 15. Persistent enemy bodies (static, delegated; call sites verified by me)
 
 Fuller notes are in `evidence/corpse_notes-2026-11-06.md`.

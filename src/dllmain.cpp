@@ -2321,6 +2321,7 @@ static void InstallCrashGuards()
 #include "photomode.inl"
 #include "weaponswitch.inl"
 #include "shake.inl"
+#include "physsleep.inl"
 #include "cheats.inl"
 #include "buttonicons.inl"
 
@@ -2378,6 +2379,7 @@ static void Install()
     InstallCorpses(ini);
     InstallGekko(ini);
     InstallCrashGuards();
+    InstallPhysSleep();
     InstallInputRepeat();
     InstallPhotoMode(ini);
     InstallWeaponSwitch(ini);

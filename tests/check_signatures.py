@@ -85,7 +85,12 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "CombatSet": (0xC4D1A0, bytes.fromhex("837C2404005 68BF1".replace(" ",""))),
          "DropTarget": (0xB2E550, bytes.fromhex("56578BF98D8F94100000")),
          "PhotoReset": (0xF9D116, bytes.fromhex("8B4240FFD0")),   # IDirect3DDevice9::Reset call (photo-mode menu)
-         "P610Part": (0xD5BA75, bytes.fromhex("8B88B00700006A20E87E5BB9FF"))}   # crash guard: part call -> 0x8F1600
+         "P610Part": (0xD5BA75, bytes.fromhex("8B88B00700006A20E87E5BB9FF")),   # crash guard: part call -> 0x8F1600
+         # physics sleep counters (physsleep.inl): step call -> 0x931170, three body loops, two world counters
+         "PhysStepCall": (0xA54767, bytes.fromhex("E804CAEDFF")),
+         "SleepBodyA": (0x11E8A1F, bytes.fromhex("0FB6460940884609A8037513")), "SleepBodyB": (0x11E9389, bytes.fromhex("0FB6460940884609A8030F85")),
+         "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
+         "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000"))}
 # Fullscreen present parameters: opcode, relocated operand, immediate
 FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIntervalInit", 0xF982D2, "C705", 0x1F2061C, "01000000"),
               ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""),
