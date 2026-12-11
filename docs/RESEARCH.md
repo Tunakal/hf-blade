@@ -433,6 +433,17 @@ Pieces cut in Blade Mode sometimes stayed in the air for good (with `KeepLastCut
 - **Patch** (`physsleep.inl`): the counters advance only when 1/60 s of game time has passed since the last count. Unslowed at 60 fps
   this is the same as the original.
 
+### 14c. Blue stripes on kept pieces and bodies (memory snapshots + model files, 2026-12-11)
+
+- **Observed:** when a limb's armour breaks, the game hides the armour meshes and shows extra layers on top of the normal ones. On Em0170:
+  `CG_Larm_EFD02_DEC`, `CG_hontai_EFD00_DEC` and so on, one after another while the player hit it, until the enemy was blue.
+- **Observed** in all 281 `em*.dat` files: every model with the `cnm21_SbXXX` material has meshes named `..._EFD.._DEC`, and no model has such
+  names without it. Other `_DEC` meshes are normal decals.
+- Runtime mesh table: object `+0x320`, 0x70 bytes each, count `+0x324` (int16). `+0x38` bit 0 = shown, `[+0x60]+0x40` = name.
+- Cut pieces (and the `BehaviorEmBody` models of dead enemies) inherit the shown layers. The original game deletes them soon after.
+- **Patch** (`cutmarks.inl`): outside Blade Mode, the `_EFD` layers are hidden on kept pieces, and on body models whose debris group has only
+  kept, dead enemies. Blade Mode = the physics rate (14b) is below half of the frame multiplier.
+
 ## 15. Persistent enemy bodies (static, delegated; call sites verified by me)
 
 Fuller notes are in `evidence/corpse_notes-2026-11-06.md`.

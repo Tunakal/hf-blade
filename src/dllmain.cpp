@@ -1611,6 +1611,8 @@ static bool ExcelsusActive()
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+#include "cutmarks.inl"
+
 // Called for every live piece each frame. Returns 1 if the piece belongs to one of the last N cuts.
 extern "C" int __cdecl DebrisOnPiece(uint8_t* piece)
 {
@@ -1620,7 +1622,7 @@ extern "C" int __cdecl DebrisOnPiece(uint8_t* piece)
     if (IsZanGroupLocked(group)) { DropPieceLocked(piece); return 0; }   // zandatsu pieces vanish as usual
     for (int k = 0; k < g_evCount; ++k) {
         DebrisEvent& e = g_events[(g_evNewest - k + _countof(g_events)) % _countof(g_events)];
-        if (Contains(e.pieces, e.n, piece)) { AddGroup(e, group); return 1; }   // group may be assigned later
+        if (Contains(e.pieces, e.n, piece)) { AddGroup(e, group); PieceCutMarks(piece); return 1; }   // group may be assigned later
     }
     // A new piece: age (seconds) just started and we have not released it before.
     if (*reinterpret_cast<float*>(piece + 0x884) >= 0.05f) return 0;
@@ -1870,6 +1872,7 @@ static void __fastcall DebrisManagerHook(uint8_t* mgr, void*)   // slot +0x10: l
         if (lock) LeaveCriticalSection(lock);
     }
     reinterpret_cast<Fn>(VA_DEBRIS_MGR_UPDATE + g_delta)(mgr);
+    BodyCutMarks();
 }
 
 static bool DebrisCallsTo(uintptr_t va, uintptr_t target)

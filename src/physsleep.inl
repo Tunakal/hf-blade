@@ -84,6 +84,7 @@ static void __fastcall PhysStepHook(void* world, void*, float rate)
     acc += rate > 1.0f ? 1.0f : rate > 0.0f ? rate : 0.0f;
     g_sleepTick = acc >= 0.999f;
     if (g_sleepTick) acc = acc > 1.0f ? acc - 1.0f : 0.0f;
+    g_worldSlow = rate < 0.5f * *At<float>(VA_FRAME_MULT);   // Blade Mode (cutmarks.inl)
     typedef void(__thiscall* Fn)(void*, float);
     reinterpret_cast<Fn>(VA_PHYS_STEP + g_delta)(world, rate);
 }
