@@ -158,6 +158,9 @@ try:
     got = struct.unpack("<I", read(pi.hProcess, 0x1656CA0 + delta, 4))[0]   # cTitleStart vtable slot 5
     want = (0x9A7220 + delta) & 0xFFFFFFFF
     print("TitleStartSlot 0x%08X %s" % (got, "OK" if got == want else "MISMATCH")); ok &= got == want
+    got = struct.unpack("<I", read(pi.hProcess, 0x165F198 + delta, 4))[0]   # Hw::cPrimFTyuv draw slot (movieaspect.inl)
+    want = (0xFA5180 + delta) & 0xFFFFFFFF
+    print("MovieYuvSlot 0x%08X %s" % (got, "OK" if got == want else "MISMATCH")); ok &= got == want
     for name, (va, operand0, modrm) in RELOCATED.items():
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)

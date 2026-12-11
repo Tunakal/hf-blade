@@ -224,7 +224,7 @@ horizontally than 16:9 (Hor−). Unknowns:
     the UI at heights other than 1080 and 1200 (seen at 2880x1800 on the title screen).
 - Not done:
   - the 2D HUD is still mapped per axis (`x·W/1280`), so it stretches on ultrawide;
-  - FMV aspect is unknown.
+  - FMV aspect: see 26b.
 
 **Vert+ FOV (added after the fourth run).** The perspective builder `0x00ddccc0` is cdecl
 `(out, fov, aspect, near, far, 0, 0)`. It computes `cot(fov × 0.5)` (constant `0x01646bc0` = 0.5) as
@@ -993,6 +993,21 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
   not list (2560x1080 on this laptop) falls through to 1366x768 without any message. The log
   shows that 2880x1800 supersampling is not listed there either, so it took the same path.
 - The patch at `0x00f9b776` always takes entry 0, our size. The back buffer stays at desktop size.
+
+### 26b. Pre-rendered movies (Frida + static, 2026-12-11)
+
+Reported on Nexus at 21:9: cutscenes and intro logos are stretched.
+- Movies and logos never reach the UI quad renderer `0x00ccba80`, so HudAspect does not touch them.
+- During a movie the frame has four draws (D3D9 draw calls keyed by the game's callers):
+  - `Hw::cPrimFTyuv` (vtable `0x0165f194`, draw = slot 1 `0x00fa5180`): Y, U and V plane textures (`+0xa0`, `+0xbc`, `+0xd8`)
+    and one full-screen strip. This is the movie.
+  - the final copy `0x00a3ab10` -> `0x00a20b10` of a render target the size of the screen;
+  - the blit `0x00a3a931`;
+  - text (the subtitles).
+- **Patch** (`movieaspect.inl`): the vtable slot points to a wrapper that narrows the viewport to the centred 16:9 box for that draw and
+  restores it. When the movie is opaque (`+0x100 & 0x40` clear; the title screen's alpha movie has it set), the two bars are cleared to
+  black first. Tested at 1920x1200: drawn at 1920x1080, y = 60.
+- Not covered: the intro logos (`logo\*.wtb`, name table at `0x018a0980`) take another path.
 
 ## 27. Screen shake (static, 2026-12-07)
 

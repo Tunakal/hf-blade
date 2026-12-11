@@ -2327,6 +2327,7 @@ static void InstallCrashGuards()
 #include "physsleep.inl"
 #include "cheats.inl"
 #include "buttonicons.inl"
+#include "movieaspect.inl"
 
 // Logs which XInput slots have a controller, at start and whenever that changes (checked every 2 s on
 // the main thread). The game reads pads only through XInput, so a DualSense shows up here only when
@@ -2378,6 +2379,7 @@ static void Install()
     InstallFullscreenRate(ini);
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
+    if (g_displayOn) InstallMovieAspect();
     InstallDebris(ini);
     InstallCorpses(ini);
     InstallGekko(ini);
