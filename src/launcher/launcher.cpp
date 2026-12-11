@@ -904,6 +904,10 @@ static void DrawButton(const DRAWITEMSTRUCT* di)
                DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 
+// Every combo box. Each one must be subclassed with ComboProc: DrawComboItem asks for a repaint of the closed
+// field, so a combo that Windows paints itself would repaint forever and starve the controls after it.
+static const int kComboIds[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
+
 // Combo box: the closed field is painted by ComboProc; list items are drawn here.
 static void DrawComboItem(const DRAWITEMSTRUCT* di)
 {
@@ -1051,8 +1055,7 @@ static void ApplyWindowTheme(HWND dlg)
     auto setMode = ux ? reinterpret_cast<SetPreferredAppModeFn>(GetProcAddress(ux, MAKEINTRESOURCEA(135))) : nullptr;
     auto allow = ux ? reinterpret_cast<AllowDarkFn>(GetProcAddress(ux, MAKEINTRESOURCEA(133))) : nullptr;
     if (setMode) setMode(2);   // ForceDark (undocumented, used widely for dark scrollbars)
-    const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
-    for (int id : combos) {
+    for (int id : kComboIds) {
         HWND c = GetDlgItem(dlg, id);
         SetWindowSubclass(c, ComboProc, 1, 0);
         COMBOBOXINFO ci = { sizeof ci };
@@ -1071,7 +1074,7 @@ static void ApplyWindowTheme(HWND dlg)
 }
 
 static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
-static bool IsCombo(int id) { return id == IDC_FPS || id == IDC_MENUFPS || id == IDC_KEEPCUTS || id == IDC_KEEPBODIES || id == IDC_INTRO || id == IDC_THEME || id == IDC_LANG || id == IDC_RES || id == IDC_SSFACTOR || id == IDC_SHAKE; }
+static bool IsCombo(int id) { for (int c : kComboIds) if (c == id) return true; return false; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
     HWND h = GetDlgItem(dlg, id);
@@ -2484,7 +2487,6 @@ static void RunLangCheck(HWND dlg)
     const int barTop = client.bottom - S(kBarH);
     static const int kToggles[] = { IDC_HFR, IDC_VSYNC, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_HUDASPECT,
                                     IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
-    static const int kCombos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
     static const struct { int label, combo; } kPairs[] = {
         { IDC_L_FPS, IDC_FPS }, { IDC_L_MENU, IDC_MENUFPS }, { IDC_L_PIECES, IDC_KEEPCUTS }, { IDC_L_BODIES, IDC_KEEPBODIES },
         { IDC_L_RES, IDC_RES }, { IDC_L_SSFACTOR, IDC_SSFACTOR }, { IDC_L_SHAKE, IDC_SHAKE }, { IDC_L_THEME, IDC_THEME },
@@ -2523,7 +2525,7 @@ static void RunLangCheck(HWND dlg)
             GetDlgItemTextW(dlg, pr.label, t, 256);
             fit(L"label", t, g_uiFont, c.left - l.left - S(10));
         }
-        for (int id : kCombos) {
+        for (int id : kComboIds) {
             HWND c = GetDlgItem(dlg, id);
             const RECT r = CtlRect(dlg, id);
             const int n = (int)SendMessageW(c, CB_GETCOUNT, 0, 0);
@@ -2642,8 +2644,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         for (int id : statics) SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_EASEVAL, WM_SETFONT, (WPARAM)g_btnFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_LOGVIEW, WM_SETFONT, (WPARAM)g_monoFont, FALSE);
-        const int combos[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
-        for (int id : combos) {
+        for (int id : kComboIds) {
             SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
             SendDlgItemMessageW(dlg, id, CB_SETITEMHEIGHT, (WPARAM)-1, S(20));
             SendDlgItemMessageW(dlg, id, CB_SETITEMHEIGHT, 0, S(26));
