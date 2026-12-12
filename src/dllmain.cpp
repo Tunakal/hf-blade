@@ -2328,6 +2328,7 @@ static void InstallCrashGuards()
 #include "cheats.inl"
 #include "buttonicons.inl"
 #include "movieaspect.inl"
+#include "viewfrustum.inl"
 
 // Logs which XInput slots have a controller, at start and whenever that changes (checked every 2 s on
 // the main thread). The game reads pads only through XInput, so a DualSense shows up here only when
@@ -2380,6 +2381,7 @@ static void Install()
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
     if (g_displayOn) InstallMovieAspect();
+    if (g_displayOn) InstallViewFrustum();
     InstallDebris(ini);
     InstallCorpses(ini);
     InstallGekko(ini);

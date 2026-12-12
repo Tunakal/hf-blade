@@ -212,6 +212,11 @@ try:
     print("Em0600Ctor %s (expect C706 %08X) %s" % (p.hex(" "), want, "OK" if good else "MISMATCH"))
     ok &= good
     ok &= check_hud_aspect(pi.hProcess, delta)
+    for va in (0xDB8113, 0xDA8529):   # culling frustum: the per-frame FOV updates
+        c = read(pi.hProcess, va + delta, 5)
+        good = c[0] == 0xE8 and va + 5 + struct.unpack("<i", c[1:])[0] == 0xDE59F0
+        print("Frustum  %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
+        ok &= good
     p = read(pi.hProcess, 0xA52E2B + delta, 5)   # start-up logos: MOV ECX, boot object; logo object set and cleared at +8C
     good = (p[0] == 0xB9 and struct.unpack("<I", p[1:])[0] == (0x01BE9180 + delta) & 0xFFFFFFFF
             and read(pi.hProcess, 0xA52C5E + delta, 6) == bytes.fromhex("89858C000000")
