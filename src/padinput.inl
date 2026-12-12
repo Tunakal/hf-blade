@@ -29,6 +29,25 @@ static struct PadInput {
 
 static bool PadNativeActive() { return g_pad.enabled && !g_pad.realPad && ds::Connected(); }
 
+// What is in slot 0: Steam lists the pads it presents as Xbox controllers in a small text file, empty while Steam Input is off.
+static const char* PadSteamName()
+{
+    char path[MAX_PATH], t[512] = "";
+    if (!GetEnvironmentVariableA("SteamVirtualGamepadInfo", path, sizeof path)) {
+        DWORD n = sizeof path - 40;
+        if (RegGetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath", RRF_RT_REG_SZ, nullptr, path, &n) != ERROR_SUCCESS) return "an XInput controller";
+        strcat_s(path, "/config/virtualgamepadinfo.txt");
+    }
+    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return "an XInput controller";
+    DWORD got = 0;
+    ReadFile(f, t, sizeof t - 1, &got, nullptr);
+    CloseHandle(f);
+    t[got] = 0;
+    if (strstr(t, "type=ps5")) return "a DualSense through Steam Input";
+    return strstr(t, "[slot 0]") ? "another controller through Steam Input" : "an XInput controller";
+}
+
 static DWORD WINAPI PadGetState(DWORD slot, void* out)
 {
     const DWORD r = g_xiGet(slot, out);
@@ -36,7 +55,7 @@ static DWORD WINAPI PadGetState(DWORD slot, void* out)
     const bool real = r == ERROR_SUCCESS;
     if (real != g_pad.realPad) {
         g_pad.realPad = real;
-        if (real) Log("DualSense: not used directly, %s is in slot 0.", GetEnvironmentVariableA("SteamVirtualGamepadInfo", nullptr, 0) ? "a Steam Input controller" : "an XInput controller");
+        if (real) Log("DualSense: not used directly, %s is in slot 0.", PadSteamName());   // the launcher looks for "through Steam Input"
     }
     ds::State s;
     if (g_pad.realPad || !ds::Read(&s)) return r;
@@ -248,7 +267,7 @@ static void InstallPadInput(const char* ini)
         Log("Signature mismatch at PadPoll. Rumble length is not corrected.");
     else if (g_pad.rumbleFix) { WriteCall(VA_PAD_POLL_CALL, &PadPollHook, 5); Log("Rumble: lasts as long as at 60 fps."); }
 
-    if (!GetPrivateProfileIntA("Controller", "DualSense", 1, ini)) return;
+    if (!GetPrivateProfileIntA("Controller", "DualSense", cfg::kDualSense, ini)) return;
     static const struct { uintptr_t thunk, slot; } kThunks[] = { { VA_XI_THUNK_CAPS, VA_XI_CAPS }, { VA_XI_THUNK_GET, VA_XI_GET }, { VA_XI_THUNK_SET, VA_XI_SET } };
     for (const auto& t : kThunks) {
         const uint8_t* p = At<uint8_t>(t.thunk);
@@ -269,14 +288,14 @@ static void InstallPadInput(const char* ini)
     if (rumbleOk) { WriteJmp(VA_RUMBLE, &RumbleHook, 5); WriteJmp(VA_RUMBLE_RAMP, &RumbleRampHook, 5); }
 
     g_pad.enabled = true;
-    g_pad.triggers = GetPrivateProfileIntA("Controller", "AdaptiveTriggers", 1, ini) != 0;
+    g_pad.triggers = GetPrivateProfileIntA("Controller", "AdaptiveTriggers", cfg::kAdaptiveTriggers, ini) != 0;
     g_pad.log = GetPrivateProfileIntA("Controller", "LogPad", 0, ini) != 0;
-    const int blade = GetPrivateProfileIntA("Controller", "BladeModeRumble", 60, ini);
+    const int blade = GetPrivateProfileIntA("Controller", "BladeModeRumble", cfg::kBladeModeRumble, ini);
     g_pad.bladePct = blade < 0 ? 0 : blade > 100 ? 100 : blade;
-    int strength = GetPrivateProfileIntA("Controller", "HapticStrength", 100, ini);
+    int strength = GetPrivateProfileIntA("Controller", "HapticStrength", cfg::kHapticStrength, ini);
     strength = strength < 0 ? 0 : strength > 200 ? 200 : strength;
     ds::Config cfg;
-    cfg.haptics = rumbleOk && GetPrivateProfileIntA("Controller", "Haptics", 1, ini) != 0;   // without the hooks nothing would play
+    cfg.haptics = rumbleOk && GetPrivateProfileIntA("Controller", "Haptics", cfg::kHaptics, ini) != 0;   // without the hooks nothing would play
     cfg.strength = strength / 100.0f;
     cfg.log = [](const char* t) { Log("%s", t); };
     ds::Start(cfg);

@@ -1,5 +1,7 @@
 #pragma once
 #define IDD_MAIN       100
+#define IDR_SLICE1     201
+#define IDR_SLICE2     202
 #define IDC_FPS        1001
 #define IDC_MENUFPS    1002
 #define IDC_HFR        1003
@@ -45,7 +47,7 @@
 #define IDC_HUDASPECT  1057
 #define IDC_L_SHAKE    1058
 #define IDC_SHAKE      1059
-#define IDC_NAV0       1060   // sidebar rows: IDC_NAV0 .. IDC_NAV0 + 7 (Play, Gameplay, Display, Controller, Photo Mode, Cheats, Launcher, Log)
+#define IDC_NAV0       1060   // sidebar rows: IDC_NAV0 .. IDC_NAV0 + 8 (Play, Gameplay, Display, Controller, DualSense, Photo Mode, Cheats, Launcher, Log)
 #define IDC_PLAYBIG    1070
 #define IDC_SOUND      1071
 #define IDC_LOGVIEW    1072
@@ -56,4 +58,10 @@
 #define IDC_THEME      1077
 #define IDC_L_LANG     1078
 #define IDC_LANG       1079
+#define IDC_DUALSENSE  1081
+#define IDC_TRIGGERS   1082
+#define IDC_HAPTICS    1083
+#define IDC_L_HAPSTR   1084
+#define IDC_HAPSTR     1085
+#define IDC_DSINFO     1086   // what the last game start did with a DualSense
 #define IDC_LANGBTN    1080   // top bar: globe + language code, opens the language menu

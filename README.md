@@ -140,4 +140,6 @@ this project under the same license.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The launcher's cut sounds are not covered by it: "Steel Blade Slice" 1 and 2 by
+[floraphonic](https://pixabay.com/users/floraphonic-38928062/), used under the [Pixabay Content License](https://pixabay.com/service/license-summary/).
+They are in the released launcher but not in this repository; builds without them play synthesized sounds.

@@ -21,5 +21,5 @@ llvm-rc /I $S/inc /I $I/windows /I $I/msvcrt /FO $O/dinput8.res src/dinput8.rc
 # EspNoop: clang's inline asm does not add the leading underscore MSVC does.
 lld-link /nologo /dll /machine:x86 /nodefaultlib /safeseh:no /entry:DllMainCRTStartup /out:$O/dinput8.dll \
     /def:src/dinput8.def $O/dllmain.obj $IMOBJ $O/crtstub.obj $O/dinput8.res /alternatename:EspNoop=_EspNoop \
-    /libpath:$W libwinecrt0.a libucrtbase.a libkernel32.a libuser32.a libsetupapi.a libhid.a libole32.a libntdll.a libcompiler-rt.a
+    /libpath:$W libwinecrt0.a libucrtbase.a libkernel32.a libuser32.a libsetupapi.a libhid.a libole32.a libadvapi32.a libntdll.a libcompiler-rt.a
 echo "built $O/dinput8.dll"

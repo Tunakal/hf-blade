@@ -93,7 +93,7 @@ static HRESULT WINAPI ButtonTexHook(IDirect3DDevice9* dev, const void* src, UINT
 static void InstallButtonIcons(const char* ini)
 {
     g_btnAlways = GetPrivateProfileIntA("Display", "ButtonIcons", cfg::kButtonIcons, ini) == 1;
-    if (!g_btnAlways && !GetPrivateProfileIntA("Controller", "DualSense", 1, ini)) return;
+    if (!g_btnAlways && !GetPrivateProfileIntA("Controller", "DualSense", cfg::kDualSense, ini)) return;
     const uint8_t* p = At<uint8_t>(VA_TEX_THUNK);
     if (p[0] != 0xFF || p[1] != 0x25 || *reinterpret_cast<const uint32_t*>(p + 2) != VA_TEX_IAT + g_delta) {
         Log("Signature mismatch at TexThunk (0x%08X). Button icons not available.", (unsigned)(VA_TEX_THUNK + g_delta));

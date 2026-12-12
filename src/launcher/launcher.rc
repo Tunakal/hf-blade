@@ -35,6 +35,13 @@ END
 
 1 24 "launcher.manifest"
 
+// Opening cut sounds: "Steel Blade Slice" 1 and 2 by floraphonic (Pixabay Content License). The licence allows them as part of the
+// launcher but not as loose files, so they are not in the repository. build.bat defines HAVE_SOUNDS when they are in hfblade-sounds\.
+#ifdef HAVE_SOUNDS
+IDR_SLICE1 RCDATA "..\\..\\hfblade-sounds\\steel-blade-slice-1.mp3"
+IDR_SLICE2 RCDATA "..\\..\\hfblade-sounds\\steel-blade-slice-2.mp3"
+#endif
+
 // Optional app icon: build.bat defines HAVE_ICON when src\launcher\launcher.ico exists.
 #ifdef HAVE_ICON
 1 ICON "launcher.ico"
@@ -59,10 +66,11 @@ BEGIN
     CONTROL         "Gameplay", IDC_NAV0 + 1, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Display", IDC_NAV0 + 2, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Controller", IDC_NAV0 + 3, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Photo Mode", IDC_NAV0 + 4, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Cheats", IDC_NAV0 + 5, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Launcher", IDC_NAV0 + 6, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Log", IDC_NAV0 + 7, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "DualSense", IDC_NAV0 + 4, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Photo Mode", IDC_NAV0 + 5, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Cheats", IDC_NAV0 + 6, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Launcher", IDC_NAV0 + 7, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Log", IDC_NAV0 + 8, "Button", BTN, 0, 0, 10, 10
     CONTROL         "", IDC_MUTE, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Language", IDC_LANGBTN, "Button", BTN, 0, 0, 10, 10
     CONTROL         "", IDC_XMIN, "Button", BS_OWNERDRAW, 0, 0, 10, 10
@@ -102,6 +110,12 @@ BEGIN
     LTEXT           "The mod replaces the game's 1920x1080 option. In the game's graphics settings, pick 1920x1080 and fullscreen; it is then rendered at the size chosen here, with no black bars.", IDC_RESNOTE, 0, 0, 10, 10
 
     // Controller
+    LTEXT           "", IDC_DSINFO, 0, 0, 10, 10
+    CONTROL         "Use a DualSense directly", IDC_DUALSENSE, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Adaptive triggers", IDC_TRIGGERS, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Haptics  (USB cable)", IDC_HAPTICS, "Button", BTN, 0, 0, 10, 10
+    LTEXT           "Vibration strength", IDC_L_HAPSTR, 0, 0, 10, 10, LBL
+    COMBOBOX        IDC_HAPSTR, 0, 0, 10, 10, CB_STYLE
     CONTROL         "PlayStation button icons", IDC_PSICONS, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Quick weapon switch  (D-pad down, experimental)", IDC_WEAPONSW, "Button", BTN, 0, 0, 10, 10
 

@@ -1,19 +1,22 @@
 // HF Blade launcher audio: decodes the sound files next to the exe (hfblade-sounds\*.mp3/*.wav)
 // with Media Foundation and plays overlapping one-shots through XAudio2 with per-shot pitch,
 // volume and stereo pan. Both are Windows components; nothing to install.
-// If no sound files are present, three sword-slice sounds are synthesized in code (see SynthSlice).
+// Without such files it plays the two slices built into the exe, and in builds without those three synthesized
+// ones (see SynthSlice).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <xaudio2.h>
+#include <shlwapi.h>
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
 #include <stdint.h>
 #include <vector>
 #include "audio.h"
+#include "resource.h"
 
 namespace {
 
@@ -121,10 +124,10 @@ static void SynthSlice(int variant, std::vector<int16_t>& out)
 }
 // SYNTH-END
 
-bool Decode(const wchar_t* path, Sample& out)
+const char* g_source = "none";
+
+bool DecodeReader(IMFSourceReader* reader, Sample& out)   // releases the reader
 {
-    IMFSourceReader* reader = nullptr;
-    if (FAILED(MFCreateSourceReaderFromURL(path, nullptr, &reader))) return false;
     bool ok = false;
     IMFMediaType* want = nullptr;
     IMFMediaType* got = nullptr;
@@ -172,6 +175,32 @@ bool Decode(const wchar_t* path, Sample& out)
     return ok;
 }
 
+bool Decode(const wchar_t* path, Sample& out)
+{
+    IMFSourceReader* reader = nullptr;
+    return SUCCEEDED(MFCreateSourceReaderFromURL(path, nullptr, &reader)) && DecodeReader(reader, out);
+}
+
+bool DecodeResource(int id, Sample& out)   // an mp3 in the exe (launcher.rc, HAVE_SOUNDS)
+{
+    const HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));   // RT_RCDATA
+    const HGLOBAL h = r ? LoadResource(nullptr, r) : nullptr;
+    const void* p = h ? LockResource(h) : nullptr;
+    IStream* s = p ? SHCreateMemStream(static_cast<const BYTE*>(p), SizeofResource(nullptr, r)) : nullptr;
+    if (!s) return false;
+    bool ok = false;
+    IMFByteStream* bs = nullptr;
+    IMFAttributes* at = nullptr;
+    if (SUCCEEDED(MFCreateMFByteStreamOnStream(s, &bs))) {
+        if (SUCCEEDED(bs->QueryInterface(IID_PPV_ARGS(&at)))) { at->SetString(MF_BYTESTREAM_CONTENT_TYPE, L"audio/mpeg"); at->Release(); }
+        IMFSourceReader* reader = nullptr;
+        ok = SUCCEEDED(MFCreateSourceReaderFromByteStream(bs, nullptr, &reader)) && DecodeReader(reader, out);
+        bs->Release();
+    }
+    s->Release();
+    return ok;
+}
+
 }   // namespace
 
 bool Audio_Init(const wchar_t* exeDir)
@@ -200,7 +229,13 @@ bool Audio_Init(const wchar_t* exeDir)
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
-    if (g_samples.empty()) {   // no user files: synthesize three slice variations
+    g_source = "files";
+    if (g_samples.empty() && g_mfInit) {
+        g_source = "built-in";
+        for (int id = IDR_SLICE1; id <= IDR_SLICE2; ++id) { Sample s; if (DecodeResource(id, s)) g_samples.push_back(std::move(s)); }
+    }
+    if (g_samples.empty()) {   // neither: synthesize three slice variations
+        g_source = "synthesized";
         for (int v = 0; v < 3; v++) {
             std::vector<int16_t> pcm;
             SynthSlice(v, pcm);
@@ -224,6 +259,7 @@ bool Audio_Init(const wchar_t* exeDir)
     return true;
 }
 
+const char* Audio_Source() { return g_source; }
 int Audio_SampleCount() { return (int)g_samples.size(); }
 
 void Audio_Play(int sample, float pitch, float volume, float pan)

@@ -50,10 +50,11 @@ IF SOMETHING IS WRONG
 - The game stays at 60 fps: make sure V-Sync is not forced on by the driver or dgVoodoo.
 - Antivirus removed dinput8.dll: a false positive that some products show for DLL mods.
   Add an exclusion for the game folder, or build the mod from source.
-- A PlayStation controller needs Steam Input or DS4Windows (the game reads only XInput).
+- DualSense: its triggers and haptics need Steam Input off for this game (Steam: right-click the game >
+  Properties > Controller). A DualShock 4 needs Steam Input or DS4Windows.
 
 Report a problem: https://github.com/Tunakal/hf-blade/issues
 Attach hfblade.log, and say your graphics card, screen resolution and what happened.
 
 Patches live only in memory; game files and saves are never modified. Keep a backup of your save anyway.
-MIT license (LICENSE.txt). Not affiliated with Konami or PlatinumGames.
+MIT license (LICENSE.txt). Launcher cut sounds: floraphonic, Pixabay Content License. Not affiliated with Konami or PlatinumGames.

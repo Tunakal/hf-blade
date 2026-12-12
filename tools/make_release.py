@@ -27,6 +27,11 @@ def main():
     missing = [src for src, _ in files if not os.path.isfile(os.path.join(ROOT, src))]
     if missing:
         sys.exit('missing: ' + ', '.join(missing) + ' (run build.bat first)')
+    exe = open(os.path.join(ROOT, 'build/hfblade-launcher.exe'), 'rb').read()
+    for k in (1, 2):   # the cut sounds are git-ignored: do not release a build made without them
+        mp3 = os.path.join(ROOT, 'hfblade-sounds', f'steel-blade-slice-{k}.mp3')
+        if not os.path.isfile(mp3) or open(mp3, 'rb').read() not in exe:
+            sys.exit(f'the launcher was built without {os.path.basename(mp3)} (put it in hfblade-sounds/ and run build.bat)')
     os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)
     out = os.path.join(ROOT, 'dist', f'HF-Blade-{version}.zip')
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:

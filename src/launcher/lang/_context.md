@@ -70,6 +70,7 @@ informal or formal "you" the way game menus in your language usually do, consist
 | shape.* | captions on the screen-shape diagram (the coloured area is extra picture) | 50 |
 | res.* | one line under the render-size list; `%s` is a shape like "21:9", `%d x %d` a size | 90 |
 | hint.in_game | left part of a one-line hint; keep the spacing roughly | 55 |
+| ds.* | status line at the top of the DUALSENSE card; what happened in the last game; may wrap to two lines. "Properties > Controller" in desc.dualsense are Steam's own menu names | 150 |
 | log.title | follows "hfblade.log ·" | 30 |
 | status.* | status line at the bottom left (after a ● or ✓ symbol) | 30 |
 | warn.* | warning line at the bottom left (after a ⚠ symbol) | 60 |

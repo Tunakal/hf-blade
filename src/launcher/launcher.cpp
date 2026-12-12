@@ -105,7 +105,7 @@ static Color C(COLORREF c, BYTE a = 255) { return Color(a, GetRValue(c), GetGVal
 // ---------------------------------------------------------------------------
 static const int kWinW = 1000, kWinH = 800, kSideW = 220, kPadX = 24, kBarH = 56;   // 800: room for longer translations
 
-enum { PG_PLAY, PG_GAME, PG_DISP, PG_PAD, PG_PHOTO, PG_CHEAT, PG_LAUNCH, PG_LOG, PG_COUNT };
+enum { PG_PLAY, PG_GAME, PG_DISP, PG_PAD, PG_DS, PG_PHOTO, PG_CHEAT, PG_LAUNCH, PG_LOG, PG_COUNT };
 static const wchar_t* PageName(int page) { return T(L_NAV_PLAY + page); }   // nav.* keys follow the PG_ order
 
 static float g_scale = 1.0f;
@@ -118,6 +118,7 @@ static std::vector<PText> g_descs;
 static std::vector<PText> g_lines;               // 1 px row separators (text unused)
 static std::vector<int>   g_pageIds[PG_COUNT];   // controls shown on each page
 static RECT g_banner, g_summary, g_shapeBox, g_shapeCap, g_hintRect, g_logCard, g_logTitle;
+static int g_dsRun = L_DS_NONE;         // ReadLastRun: what the last game start did with a DualSense
 static wchar_t g_lastRun[160] = L"";   // ReadLastRun: the mod's report from the last game start
 static bool g_lastRunWarn = false;
 
@@ -231,6 +232,10 @@ static const Tip kTips[] = {
     { IDC_CH_HEALTH, 0, L_DESC_CH_HEALTH },
     { IDC_CH_FUEL, 0, L_DESC_CH_FUEL },
     { IDC_CH_ITEMS, 0, L_DESC_CH_ITEMS },
+    { IDC_DUALSENSE, 0, L_DESC_DUALSENSE },
+    { IDC_TRIGGERS, 0, L_DESC_TRIGGERS },
+    { IDC_HAPTICS, 0, L_DESC_HAPTICS },
+    { IDC_HAPSTR, IDC_L_HAPSTR, L_DESC_HAPSTR },
     { IDC_PSICONS, 0, L_DESC_PSICONS },
     { IDC_VERTPLUS, 0, L_DESC_VERTPLUS },
     { IDC_HUDASPECT, 0, L_DESC_HUDASPECT },
@@ -328,6 +333,12 @@ static void RowToggle(HWND dlg, HDC dc, int id)
 
 static wchar_t g_cheatsTitle[128];   // "CHEATS  ·  APPLIED TO ..." in the current language
 
+static const int kDsTexts[] = { L_DS_NONE, L_DS_USB, L_DS_BT, L_DS_STEAM };
+static std::wstring DsText(int k)
+{
+    return std::wstring(k == L_DS_STEAM ? L"\x26A0  " : k == L_DS_NONE ? L"" : L"\x2713  ") + T(k);
+}
+
 static void BuildLayout(HWND dlg)
 {
     swprintf_s(g_cheatsTitle, L"%s  \x00B7  %s", T(L_CARD_CHEATS), T(L_CARD_CHEATS_NOTE));
@@ -407,6 +418,28 @@ static void BuildLayout(HWND dlg)
     g_cy += S(70);
     g_shapeCap = { IX(), g_cy, IX() + IW(), g_cy + S(20) };
     g_cy += S(30);
+    EndCard();
+
+    // DualSense.
+    g_cy = top;
+    BeginCard(PG_DS, L"DUALSENSE");
+    RowStart();
+    {   // one or two lines; the Steam Input warning is the longest
+        int h = 0;
+        HGDIOBJ old = SelectObject(dc, g_uiFont);
+        for (int k : kDsTexts) {
+            RECT r = { 0, 0, IW(), 0 };
+            DrawTextW(dc, DsText(k).c_str(), -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+            if (r.bottom > h) h = r.bottom;
+        }
+        SelectObject(dc, old);
+        PlaceCtl(dlg, PG_DS, IDC_DSINFO, IX(), g_cy, IW(), h + S(2));
+        g_cy += h + S(10);
+    }
+    RowToggle(dlg, dc, IDC_DUALSENSE);
+    RowToggle(dlg, dc, IDC_TRIGGERS);
+    RowToggle(dlg, dc, IDC_HAPTICS);
+    RowCombo(dlg, dc, IDC_L_HAPSTR, IDC_HAPSTR, S(220), 0);
     EndCard();
 
     // Controller.
@@ -502,6 +535,22 @@ static void DrawNavIcon(Graphics& g, int idx, REAL x, REAL y, REAL s, COLORREF c
         g.DrawEllipse(&p, x + 1.5f * u, y + 7.5f * u, 5 * u, 5 * u);
         g.DrawEllipse(&p, x + 13.5f * u, y + 7.5f * u, 5 * u, 5 * u);
         g.DrawEllipse(&p, x + 7.5f * u, y + 13.5f * u, 5 * u, 5 * u);
+        break;
+    }
+    case PG_DS: {   // the DualSense's outline: long grips, touchpad, two sticks
+        GraphicsPath path;
+        path.AddBezier(x + 4.2f * u, y + 4 * u, x + 1.6f * u, y + 5 * u, x + 0.6f * u, y + 12 * u, x + 1.2f * u, y + 15.6f * u);
+        path.AddBezier(x + 1.2f * u, y + 15.6f * u, x + 1.7f * u, y + 18 * u, x + 4 * u, y + 17.6f * u, x + 5.2f * u, y + 13.2f * u);
+        path.AddLine(x + 5.2f * u, y + 13.2f * u, x + 14.8f * u, y + 13.2f * u);
+        path.AddBezier(x + 14.8f * u, y + 13.2f * u, x + 16 * u, y + 17.6f * u, x + 18.3f * u, y + 18 * u, x + 18.8f * u, y + 15.6f * u);
+        path.AddBezier(x + 18.8f * u, y + 15.6f * u, x + 19.4f * u, y + 12 * u, x + 18.4f * u, y + 5 * u, x + 15.8f * u, y + 4 * u);
+        path.CloseFigure();
+        g.DrawPath(&p, &path);
+        GraphicsPath pad;
+        AddRoundRect(pad, x + 7 * u, y + 4 * u, 6 * u, 3.8f * u, 0.8f * u);
+        g.DrawPath(&p, &pad);
+        g.FillEllipse(&dot, x + 6 * u, y + 9.2f * u, 2.4f * u, 2.4f * u);
+        g.FillEllipse(&dot, x + 11.6f * u, y + 9.2f * u, 2.4f * u, 2.4f * u);
         break;
     }
     case PG_PHOTO: {   // camera
@@ -906,7 +955,7 @@ static void DrawButton(const DRAWITEMSTRUCT* di)
 
 // Every combo box. Each one must be subclassed with ComboProc: DrawComboItem asks for a repaint of the closed
 // field, so a combo that Windows paints itself would repaint forever and starve the controls after it.
-static const int kComboIds[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE };
+static const int kComboIds[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE, IDC_HAPSTR };
 
 // Combo box: the closed field is painted by ComboProc; list items are drawn here.
 static void DrawComboItem(const DRAWITEMSTRUCT* di)
@@ -1073,7 +1122,7 @@ static void ApplyWindowTheme(HWND dlg)
     DwmSetWindowAttribute(dlg, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
 }
 
-static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
+static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_DUALSENSE || id == IDC_TRIGGERS || id == IDC_HAPTICS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
 static bool IsCombo(int id) { for (int c : kComboIds) if (c == id) return true; return false; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
@@ -1531,6 +1580,11 @@ static void WriteDefaults()
     WriteInt(L"Display", L"Height", cfg::kHeight);
     WriteInt(L"Display", L"VertPlusFov", cfg::kVertPlusFov);
     WriteInt(L"Display", L"ButtonIcons", cfg::kButtonIcons);
+    WriteInt(L"Controller", L"DualSense", cfg::kDualSense);
+    WriteInt(L"Controller", L"AdaptiveTriggers", cfg::kAdaptiveTriggers);
+    WriteInt(L"Controller", L"Haptics", cfg::kHaptics);
+    WriteInt(L"Controller", L"HapticStrength", cfg::kHapticStrength);
+    WriteInt(L"Controller", L"BladeModeRumble", cfg::kBladeModeRumble);
     WriteInt(L"Debris", L"KeepLastCuts", cfg::kKeepLastCuts);
     WriteInt(L"Debris", L"KeepCorpses", cfg::kKeepCorpses);
     WriteInt(L"Debris", L"LogDebris", cfg::kLogDebris);
@@ -1649,6 +1703,11 @@ static void FillCombos(HWND dlg, bool keep)
     AddItem(shake, T(L_OPT_SHAKE_LOW), 25);
     AddItem(shake, T(L_OPT_OFF), 0);
     SelectValue(shake, shakeV);
+    HWND hap = GetDlgItem(dlg, IDC_HAPSTR);
+    const int hapV = reset(hap, ReadInt(L"Controller", L"HapticStrength", cfg::kHapticStrength));
+    AddItem(hap, T(L_OPT_OFF), 0);
+    for (int p : { 50, 75, 100, 125, 150 }) { swprintf_s(buf, L"%d%%", p); AddItem(hap, buf, p); }
+    SelectValue(hap, hapV);
     HWND theme = GetDlgItem(dlg, IDC_THEME);
     const int themeV = reset(theme, g_theme);
     AddItem(theme, T(L_OPT_THEME_RAIDEN), 0);
@@ -1726,6 +1785,9 @@ static void Load(HWND dlg)
     SetToggle(dlg, IDC_VERTPLUS, ReadInt(L"Display", L"VertPlusFov", cfg::kVertPlusFov) != 0);
     SetToggle(dlg, IDC_SUPERSAMPLE, g_ssOn);
     SetToggle(dlg, IDC_PSICONS, ReadInt(L"Display", L"ButtonIcons", cfg::kButtonIcons) == 1);
+    SetToggle(dlg, IDC_DUALSENSE, ReadInt(L"Controller", L"DualSense", cfg::kDualSense) != 0);
+    SetToggle(dlg, IDC_TRIGGERS, ReadInt(L"Controller", L"AdaptiveTriggers", cfg::kAdaptiveTriggers) != 0);
+    SetToggle(dlg, IDC_HAPTICS, ReadInt(L"Controller", L"Haptics", cfg::kHaptics) != 0);
     SetToggle(dlg, IDC_CH_HEALTH, ReadInt(L"Cheats", L"InfiniteHealth", 0) != 0);
     SetToggle(dlg, IDC_CH_FUEL, ReadInt(L"Cheats", L"InfiniteFuelCells", 0) != 0);
     SetToggle(dlg, IDC_CH_ITEMS, ReadInt(L"Cheats", L"InfiniteRepairItems", 0) != 0);
@@ -1765,6 +1827,10 @@ static bool Save(HWND dlg)
     WriteInt(L"Display", L"HudAspect", GetToggle(dlg, IDC_HUDASPECT));
     WriteInt(L"Display", L"ScreenShake", SelectedValue(GetDlgItem(dlg, IDC_SHAKE)));
     WriteInt(L"Display", L"ButtonIcons", GetToggle(dlg, IDC_PSICONS));
+    WriteInt(L"Controller", L"DualSense", GetToggle(dlg, IDC_DUALSENSE));
+    WriteInt(L"Controller", L"AdaptiveTriggers", GetToggle(dlg, IDC_TRIGGERS));
+    WriteInt(L"Controller", L"Haptics", GetToggle(dlg, IDC_HAPTICS));
+    WriteInt(L"Controller", L"HapticStrength", SelectedValue(GetDlgItem(dlg, IDC_HAPSTR)));
     WriteInt(L"PhotoMode", L"Enabled", GetToggle(dlg, IDC_PHOTO));
     WriteInt(L"Debris", L"KeepLastCuts", SelectedValue(GetDlgItem(dlg, IDC_KEEPCUTS)));
     WriteInt(L"Debris", L"KeepCorpses", SelectedValue(GetDlgItem(dlg, IDC_KEEPBODIES)));
@@ -1852,10 +1918,18 @@ static void LoadLog(HWND dlg)
 // newest "---- HF Blade <version>, <date> ----" block of hfblade.log. Catches the usual "it does nothing"
 // cases (old or missing dinput8.dll, a game version the mod does not know, failed patch checks).
 
+static void ReadLastRunLog();
 static void ReadLastRun()
+{
+    ReadLastRunLog();
+    SetDlgItemTextW(g_dlg, IDC_DSINFO, DsText(g_dsRun).c_str());
+}
+
+static void ReadLastRunLog()
 {
     g_lastRun[0] = 0;
     g_lastRunWarn = false;
+    g_dsRun = L_DS_NONE;
     wchar_t path[MAX_PATH];
     InDir(path, MAX_PATH, L"hfblade.log");
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -1878,6 +1952,13 @@ static void ReadLastRun()
     const size_t ls = lineStart == std::string::npos ? 0 : lineStart + 1;
     if (buf[ls] == '[') sscanf_s(buf.c_str() + ls + 1, "%5[0-9:]", clock, (unsigned)sizeof clock);   // "[14:34:14.685]"
     const std::string run = buf.substr(head);
+    {   // the last word on the DualSense: used directly, or taken by Steam Input
+        const size_t usb = run.rfind("DualSense: connected over USB"), bt = run.rfind("DualSense: connected over Bluetooth"), steam = run.rfind("a DualSense through Steam Input");
+        const auto at = [](size_t p) { return p == std::string::npos ? -1LL : (long long)p; };
+        if (at(steam) > at(usb) && at(steam) > at(bt)) g_dsRun = L_DS_STEAM;
+        else if (at(usb) > at(bt)) g_dsRun = L_DS_USB;
+        else if (at(bt) >= 0) g_dsRun = L_DS_BT;
+    }
     int failed = 0;
     for (size_t s = 0; s < run.size();) {
         size_t e = run.find('\n', s);
@@ -2037,6 +2118,7 @@ static void ApplyControlTexts(HWND dlg)
         { IDC_L_INTRO, L_LABEL_INTRO }, { IDC_L_LANG, L_LABEL_LANGUAGE },
         { IDC_HFR, L_TOGGLE_HFR }, { IDC_VSYNC, L_TOGGLE_VSYNC }, { IDC_QTE, L_TOGGLE_QTE }, { IDC_BLADE, L_TOGGLE_BLADE },
         { IDC_VERTPLUS, L_TOGGLE_VERTPLUS }, { IDC_SUPERSAMPLE, L_TOGGLE_SUPERSAMPLE }, { IDC_HUDASPECT, L_TOGGLE_HUDASPECT },
+        { IDC_DUALSENSE, L_TOGGLE_DUALSENSE }, { IDC_TRIGGERS, L_TOGGLE_TRIGGERS }, { IDC_HAPTICS, L_TOGGLE_HAPTICS }, { IDC_L_HAPSTR, L_LABEL_HAPSTR },
         { IDC_PSICONS, L_TOGGLE_PSICONS }, { IDC_WEAPONSW, L_TOGGLE_WEAPONSW }, { IDC_PHOTO, L_TOGGLE_PHOTO },
         { IDC_CH_HEALTH, L_TOGGLE_CH_HEALTH }, { IDC_CH_FUEL, L_TOGGLE_CH_FUEL }, { IDC_CH_ITEMS, L_TOGGLE_CH_ITEMS },
         { IDC_SOUND, L_TOGGLE_SOUND }, { IDC_SAVE, L_BTN_SAVE }, { IDC_LOGREFRESH, L_BTN_REFRESH },
@@ -2486,11 +2568,11 @@ static void RunLangCheck(HWND dlg)
     HGDIOBJ oldBmp = SelectObject(mem, bmp);
     const int barTop = client.bottom - S(kBarH);
     static const int kToggles[] = { IDC_HFR, IDC_VSYNC, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_HUDASPECT,
-                                    IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
+                                    IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
     static const struct { int label, combo; } kPairs[] = {
         { IDC_L_FPS, IDC_FPS }, { IDC_L_MENU, IDC_MENUFPS }, { IDC_L_PIECES, IDC_KEEPCUTS }, { IDC_L_BODIES, IDC_KEEPBODIES },
         { IDC_L_RES, IDC_RES }, { IDC_L_SSFACTOR, IDC_SSFACTOR }, { IDC_L_SHAKE, IDC_SHAKE }, { IDC_L_THEME, IDC_THEME },
-        { IDC_L_LANG, IDC_LANG }, { IDC_L_INTRO, IDC_INTRO }, { IDC_L_EASE, IDC_EASE } };
+        { IDC_L_LANG, IDC_LANG }, { IDC_L_INTRO, IDC_INTRO }, { IDC_L_EASE, IDC_EASE }, { IDC_L_HAPSTR, IDC_HAPSTR } };
     std::wstring out;
     const int keepLang = g_lang;
     const bool keepAuto = g_langAuto;
@@ -2583,6 +2665,8 @@ static void RunLangCheck(HWND dlg)
         out += std::wstring(L"[") + kLangs[li].code + L"] " + std::to_wstring(bad.size()) + L" problem(s)\r\n";
         for (const auto& b : bad) out += L"  " + b + L"\r\n";
     }
+    for (const char* p = Audio_Source(); *p; ++p) out += p == Audio_Source() ? std::wstring(L"[sounds] ") + wchar_t(*p) : std::wstring(1, wchar_t(*p));
+    out += L", " + std::to_wstring(Audio_SampleCount()) + L"\r\n";
     g_page = PG_PLAY;
     ApplyLanguage(dlg, keepLang, keepAuto);
     SelectObject(mem, oldBmp);
@@ -2635,11 +2719,11 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         g_valueFont = MakeFont(18, FW_SEMIBOLD, L"Segoe UI");
         g_playFont = MakeFont(14, FW_BOLD, L"Segoe UI");
         g_monoFont = MakeFont(9, FW_NORMAL, L"Consolas");
-        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE, IDC_LANGBTN,
+        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE, IDC_LANGBTN,
                               IDC_PHOTO, IDC_WEAPONSW, IDC_SOUND, IDC_LOGREFRESH, IDC_LOGFOLDER };
         for (int id : owner) SetWindowSubclass(GetDlgItem(dlg, id), HoverProc, 1, 0);
         for (int i = 0; i < PG_COUNT; ++i) SetWindowSubclass(GetDlgItem(dlg, IDC_NAV0 + i), HoverProc, 1, 0);
-        const int statics[] = { IDC_L_FPS, IDC_L_MENU, IDC_L_EASE, IDC_L_PIECES, IDC_L_BODIES, IDC_L_INTRO, IDC_L_THEME, IDC_L_LANG, IDC_L_RES, IDC_L_SSFACTOR, IDC_L_SHAKE, IDC_RESINFO, IDC_RESNOTE,
+        const int statics[] = { IDC_L_FPS, IDC_L_MENU, IDC_L_EASE, IDC_L_PIECES, IDC_L_BODIES, IDC_L_INTRO, IDC_L_THEME, IDC_L_LANG, IDC_L_RES, IDC_L_SSFACTOR, IDC_L_SHAKE, IDC_L_HAPSTR, IDC_DSINFO, IDC_RESINFO, IDC_RESNOTE,
                                 IDC_PHOTOPAD, IDC_PHOTOPAD2, IDC_PHOTOKB, IDC_PHOTOKB2, IDC_HINT, IDC_WARN };
         for (int id : statics) SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_EASEVAL, WM_SETFONT, (WPARAM)g_btnFont, FALSE);
@@ -2726,6 +2810,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         SetBkColor(dc, footer ? kBg : kCard);
         SetTextColor(dc, id == IDC_WARN ? kWarn
                          : id == IDC_HINT ? (g_dirty ? kWarn : kMuted)
+                         : id == IDC_DSINFO ? (g_dsRun == L_DS_STEAM ? kWarn : g_dsRun == L_DS_NONE ? kMuted : kAccentHi)
                          : id == IDC_RESNOTE || id == IDC_PHOTOPAD2 || id == IDC_PHOTOKB2 ? kMuted
                          : id == IDC_EASEVAL || id == IDC_RESINFO ? kAccentHi
                          : id == IDC_L_SSFACTOR && !GetToggle(dlg, IDC_SUPERSAMPLE) ? kDisabled : kText);
