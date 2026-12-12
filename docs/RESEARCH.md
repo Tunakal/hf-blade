@@ -1022,6 +1022,30 @@ Reported on Nexus at 21:9: cutscenes and intro logos are stretched.
 - **Patch** (`InstallLogoAspect` in `hudaspect.inl`): the corner test is skipped while the logo object exists. Tested in game at
   1920x1200; not tested on an ultrawide screen.
 
+### 26d. Wide screens: culling, radial blur, UI filters (Frida + static, 2026-12-12)
+
+**Objects at the sides vanished** (reported on Nexus at 21:9)
+- Every game camera has a culling frustum at `+0x2d0`, built by `0x00de5560(fov, near, far, 16, 9)`; its aspect is at frustum `+0x60`.
+  Each frame `0x00de59f0(fov)` (calls at `0x00db8113` and `0x00da8529`) and `0x00de6460(eye, target, up)` rebuild it.
+- The model visibility test `0x00a134e0` -> `0x00a10a00` hides what is outside it. With a wider projection, objects vanished while on
+  screen. On 16:10 the Vert+ FOV was missing from it too.
+- **Patch** (`viewfrustum.inl`): the two FOV calls also set the patched aspect and the Vert+ factor.
+
+**Radial blur stopped at 16:9** (Blade Mode start, spine crush)
+- Effect class `esp09` with `EspShaderScreenBlur`. The mesh is built in `0x00f2f790`: 12.8 x 7.2 units, x from -6.9 to 5.9, scaled by
+  1.1 * height / 720. Measured at 2560x1080: x = -0.825 to 0.825 of the screen.
+- **Patch** (`widelayers.inl`): the instructions at `0x00f2f86c` and `0x00f2f8ad` read wider constants of ours.
+
+**Grid on the chapter select screen**
+- Two UI quads with many tiles each, drawn by `0x00ccba80` in pixel space: horizontal lines with the origin in the top-left corner, and the
+  same pattern turned by 90 degrees (m00 = m11 = 0) with the origin in the top-right corner.
+- HudAspect keeps quads that start in the top-left corner at full width, so it only narrowed the turned half: x = 320 to 2240 of 2560.
+- **Patch** (`UiQuadMatrix` in `hudaspect.inl`): a quad turned by 90 degrees with its origin in the top-right corner is full-screen too.
+
+Found by reading the render target back after every draw of one frame and comparing both sides of the 16:9 border.
+
+All three tested in game at 2560x1080 on a 1920x1200 screen, not yet on a real ultrawide screen.
+
 ## 27. Screen shake (static, 2026-12-07)
 
 - The shake manager `0x01beb8e0` has 16 slots at `0x01dc5f60` (`cCameraShake` and subclasses, 0x44 bytes).

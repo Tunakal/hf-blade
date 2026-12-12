@@ -145,6 +145,10 @@ extern "C" uintptr_t __cdecl UiQuadMatrix(const uint8_t* quad, int which)
     if (!full && which == 2 && !(g_logoObj && *g_logoObj)) {
         const float x = *reinterpret_cast<const float*>(quad + 0x50), y = *reinterpret_cast<const float*>(quad + 0x54);
         full = fabsf(x) < 3.0f && fabsf(y) < 3.0f;
+        // The vertical half of the grid on chapter select is the horizontal one turned by 90 degrees, so it starts in the
+        // top-right corner (world matrix: m00 = m11 = 0).
+        const float m00 = *reinterpret_cast<const float*>(quad + 0x20), m11 = *reinterpret_cast<const float*>(quad + 0x34);
+        if (fabsf(m00) < 0.01f && fabsf(m11) < 0.01f && fabsf(y) < 3.0f && fabsf(x - float(*At<int>(VA_UI_W))) < 3.0f) full = true;
     }
     if (!full && g_logUiQuads) LogUiQuad(quad, which, kind);
     return full ? g_uiGame[which] : g_uiOurs[which];
