@@ -997,7 +997,7 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
 ### 26b. Pre-rendered movies (Frida + static, 2026-12-11)
 
 Reported on Nexus at 21:9: cutscenes and intro logos are stretched.
-- Movies and logos never reach the UI quad renderer `0x00ccba80`, so HudAspect does not touch them.
+- Movies never reach the UI quad renderer `0x00ccba80`, so HudAspect does not touch them. The logos do: see 26c.
 - During a movie the frame has four draws (D3D9 draw calls keyed by the game's callers):
   - `Hw::cPrimFTyuv` (vtable `0x0165f194`, draw = slot 1 `0x00fa5180`): Y, U and V plane textures (`+0xa0`, `+0xbc`, `+0xd8`)
     and one full-screen strip. This is the movie.
@@ -1007,7 +1007,20 @@ Reported on Nexus at 21:9: cutscenes and intro logos are stretched.
 - **Patch** (`movieaspect.inl`): the vtable slot points to a wrapper that narrows the viewport to the centred 16:9 box for that draw and
   restores it. When the movie is opaque (`+0x100 & 0x40` clear; the title screen's alpha movie has it set), the two bars are cleared to
   black first. Tested at 1920x1200: drawn at 1920x1080, y = 60.
-- Not covered: the intro logos (`logo\*.wtb`, name table at `0x018a0980`) take another path.
+
+### 26c. Start-up logos (Frida + static, 2026-12-12)
+
+- The boot code `0x00a52d80` runs the logo loop `0x00a52c30`. The logo object sits at `0x01be920c` (boot object `0x01be9180` + `0x8c`):
+  set at `0x00a52c5e`, cleared at `0x00a52d57` when the logos end. Its update is `0x00a49b60`.
+- The logos are 2D quads (class vtable `0x01661d9c`, made by `0x00a4eb30`) and go through the UI quad renderer.
+- There are six logo sets (name table `0x018a0980`), picked by the render width: 800, 1024, 1280, 1366, 1680, 1920. Other widths
+  use the 1280 set.
+- In the sets for 1366 and up, the first three logos are one centred quad. All other logos are two quads on a 1280x720 layout: 1024 wide
+  at x = 0 and 256 wide at x = 1024.
+- Cause of the stretching: HudAspect leaves 2D quads that start in the top-left corner alone, because the dimming behind menus
+  does. The left part of a logo matched that test and stayed stretched, while the right part was scaled.
+- **Patch** (`InstallLogoAspect` in `hudaspect.inl`): the corner test is skipped while the logo object exists. Tested in game at
+  1920x1200; not tested on an ultrawide screen.
 
 ## 27. Screen shake (static, 2026-12-07)
 

@@ -212,6 +212,12 @@ try:
     print("Em0600Ctor %s (expect C706 %08X) %s" % (p.hex(" "), want, "OK" if good else "MISMATCH"))
     ok &= good
     ok &= check_hud_aspect(pi.hProcess, delta)
+    p = read(pi.hProcess, 0xA52E2B + delta, 5)   # start-up logos: MOV ECX, boot object; logo object set and cleared at +8C
+    good = (p[0] == 0xB9 and struct.unpack("<I", p[1:])[0] == (0x01BE9180 + delta) & 0xFFFFFFFF
+            and read(pi.hProcess, 0xA52C5E + delta, 6) == bytes.fromhex("89858C000000")
+            and read(pi.hProcess, 0xA52D57 + delta, 10) == bytes.fromhex("C7858C00000000000000"))
+    print("LogoObj  %s %s" % (p.hex(" "), "OK" if good else "MISMATCH"))
+    ok &= good
     for name, va, head, operand0, tail in FULLSCREEN:
         want = bytes.fromhex(head) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF) + bytes.fromhex(tail)
         got = read(pi.hProcess, va + delta, len(want))

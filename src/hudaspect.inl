@@ -117,11 +117,32 @@ static void LogUiQuad(const uint8_t* quad, int which, int kind)
         u[0x60 / 4], u[0x64 / 4], u[0x68 / 4], u[0x6C / 4], u[0x70 / 4], u[0x74 / 4], u[0x7C / 4], u[0x80 / 4]);
 }
 
+// The start-up logos (2026-12-12) are 2D quads too. The full-screen ones are drawn in two parts, 1024 and 256 wide on a
+// 1280 wide layout, and the left part starts in the corner: the test took it for a dimming layer and left it stretched
+// next to a right part that was not. The boot object (0x01BE9180) holds the logo object at +0x8C, and clears it when
+// the logos end, so the corner test is skipped while it is set.
+static const uintptr_t VA_BOOT_OBJ = 0x01BE9180, VA_BOOT_OBJ_MOV = 0x00A52E2B, VA_LOGO_SET = 0x00A52C5E, VA_LOGO_CLEAR = 0x00A52D57;
+static const uint8_t kLogoSet[]   = { 0x89, 0x85, 0x8C, 0x00, 0x00, 0x00 };                             // MOV [EBP+8C], EAX
+static const uint8_t kLogoClear[] = { 0xC7, 0x85, 0x8C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };     // MOV [EBP+8C], 0
+static const uint32_t* g_logoObj = nullptr;
+
+static void InstallLogoAspect()
+{
+    const uint8_t* mov = At<uint8_t>(VA_BOOT_OBJ_MOV);      // MOV ECX, boot object
+    if (mov[0] != 0xB9 || *reinterpret_cast<const uint32_t*>(mov + 1) != uint32_t(VA_BOOT_OBJ + g_delta) ||
+        memcmp(At<uint8_t>(VA_LOGO_SET), kLogoSet, sizeof kLogoSet) || memcmp(At<uint8_t>(VA_LOGO_CLEAR), kLogoClear, sizeof kLogoClear)) {
+        Log("Logos: boot code not matched, the start-up logos stay stretched.");
+        return;
+    }
+    g_logoObj = At<uint32_t>(VA_BOOT_OBJ + 0x8C);
+    Log("Logos: the start-up logos keep 16:9.");
+}
+
 extern "C" uintptr_t __cdecl UiQuadMatrix(const uint8_t* quad, int which)
 {
     const int kind = *reinterpret_cast<const int*>(quad + 0x0C);
     bool full = kind == 1 || kind == 3 || kind == 4;
-    if (!full && which == 2) {
+    if (!full && which == 2 && !(g_logoObj && *g_logoObj)) {
         const float x = *reinterpret_cast<const float*>(quad + 0x50), y = *reinterpret_cast<const float*>(quad + 0x54);
         full = fabsf(x) < 3.0f && fabsf(y) < 3.0f;
     }
@@ -233,6 +254,7 @@ static void InstallHudAspect(const char* ini)
     for (uintptr_t va : VA_UI_SCISSOR_CALLS) WriteCall(va, &UiScissor, 5);
     for (uintptr_t va : VA_WTS_UI_CALLS) WriteCall(va, &UiWorldToScreen, 5);
     for (int i = 0; i < 3; ++i) WriteBytes(VA_UI_TEXT_PUSH[i] + 1, &g_uiOurs[i], 4);
+    InstallLogoAspect();
     WriteJmp(VA_UI_QUAD_PUSH[0], &UiQuad3dHook, 7);
     WriteJmp(VA_UI_QUAD_PUSH[1], &UiQuadFlagHook, 7);
     WriteJmp(VA_UI_QUAD_PUSH[2], &UiQuad2dHook, 7);
