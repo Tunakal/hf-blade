@@ -12,7 +12,7 @@ remaster-like experience:
 - persistent cut debris and enemy bodies;
 - a photo mode: freeze, free camera with mouse look, frame step and slow motion, an on-screen menu;
 - an experimental quick boss-weapon switch on the D-pad (off by default);
-- optional PlayStation button icons for DualSense and DualShock players;
+- native DualSense support: adaptive triggers, haptics (USB) and PlayStation button icons;
 - optional cheats (infinite health, fuel cells and repair items), switchable while you play;
 - a settings launcher in 11 languages, with a Raiden (blue) or Jetstream Sam (red) theme.
 
@@ -100,7 +100,8 @@ never modified. Addresses and evidence: [docs/RESEARCH.md](docs/RESEARCH.md).
 - Some antivirus products flag the `dinput8.dll` proxy as a false positive. Add an exclusion for the
   game folder, or build it yourself.
 - The quick weapon switch (off by default) can crash the game right after a boss-weapon attack.
-- A PlayStation controller works only through Steam Input or DS4Windows.
+- The DualSense features need Steam Input off for the game and no other controller in use. Over Bluetooth, which is untested, there
+  is plain rumble instead of haptics. A DualShock 4 works only through Steam Input or DS4Windows.
 
 More, with fixes: [Troubleshooting](https://github.com/Tunakal/hf-blade/wiki/Troubleshooting).
 

@@ -222,6 +222,20 @@ try:
         good = c[:2] == bytes.fromhex(head) and struct.unpack("<I", c[2:])[0] == (k + delta) & 0xFFFFFFFF
         print("BlurMesh %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
         ok &= good
+    for va, slot in ((0x1436FC8, 0x15FD350), (0x1436FC2, 0x15FD354), (0x1436FBC, 0x15FD358)):   # XInput import thunks
+        c = read(pi.hProcess, va + delta, 6)
+        good = c[:2] == bytes.fromhex("FF25") and struct.unpack("<I", c[2:])[0] == (slot + delta) & 0xFFFFFFFF
+        print("XInput   %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
+        ok &= good
+    for va in (0xDDA360, 0xDDA3B0):   # rumble requests
+        c = read(pi.hProcess, va + delta, 5)
+        good = c == bytes.fromhex("8B44240450")
+        print("Rumble   %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
+        ok &= good
+    c = read(pi.hProcess, 0xDDB430 + delta, 5)   # pad poll
+    good = c[0] == 0xE8 and 0xDDB430 + 5 + struct.unpack("<i", c[1:])[0] == 0xDDB350
+    print("PadPoll  %s %s" % (c.hex(" "), "OK" if good else "MISMATCH"))
+    ok &= good
     p = read(pi.hProcess, 0xA52E2B + delta, 5)   # start-up logos: MOV ECX, boot object; logo object set and cleared at +8C
     good = (p[0] == 0xB9 and struct.unpack("<I", p[1:])[0] == (0x01BE9180 + delta) & 0xFFFFFFFF
             and read(pi.hProcess, 0xA52C5E + delta, 6) == bytes.fromhex("89858C000000")

@@ -60,6 +60,8 @@ static void BtnPaint(IDirect3DTexture9* tex, const BtnIconRect* rects, size_t n)
     }
 }
 
+static bool g_btnAlways = false;    // ButtonIcons=1; otherwise only with a native DualSense
+
 static HRESULT WINAPI ButtonTexHook(IDirect3DDevice9* dev, const void* src, UINT size, UINT w, UINT h, UINT mips,
                                     DWORD usage, D3DFORMAT fmt, D3DPOOL pool, DWORD filter, DWORD mipFilter,
                                     D3DCOLOR key, void* info, PALETTEENTRY* pal, IDirect3DTexture9** out)
@@ -70,7 +72,7 @@ static HRESULT WINAPI ButtonTexHook(IDirect3DDevice9* dev, const void* src, UINT
     const BtnIconRect* rects = nullptr;
     size_t n = 0;
     const char* which = "";
-    if (b && size >= 0x40080 && memcmp(b, "DDS ", 4) == 0 && *reinterpret_cast<const uint32_t*>(b + 12) == 512 &&
+    if ((g_btnAlways || PadNativeActive()) && b && size >= 0x40080 && memcmp(b, "DDS ", 4) == 0 && *reinterpret_cast<const uint32_t*>(b + 12) == 512 &&
         *reinterpret_cast<const uint32_t*>(b + 16) == 512 && memcmp(b + 84, "DXT5", 4) == 0 && pool == D3DPOOL_MANAGED) {
         const uint32_t hash = Fnv1a(b, 0x40080);
         if (hash == kBtnAtlasHashPc) { rects = kBtnRectsPc; n = _countof(kBtnRectsPc); which = "PC"; }
@@ -90,12 +92,13 @@ static HRESULT WINAPI ButtonTexHook(IDirect3DDevice9* dev, const void* src, UINT
 
 static void InstallButtonIcons(const char* ini)
 {
-    if (GetPrivateProfileIntA("Display", "ButtonIcons", cfg::kButtonIcons, ini) != 1) return;
+    g_btnAlways = GetPrivateProfileIntA("Display", "ButtonIcons", cfg::kButtonIcons, ini) == 1;
+    if (!g_btnAlways && !GetPrivateProfileIntA("Controller", "DualSense", 1, ini)) return;
     const uint8_t* p = At<uint8_t>(VA_TEX_THUNK);
     if (p[0] != 0xFF || p[1] != 0x25 || *reinterpret_cast<const uint32_t*>(p + 2) != VA_TEX_IAT + g_delta) {
         Log("Signature mismatch at TexThunk (0x%08X). Button icons not available.", (unsigned)(VA_TEX_THUNK + g_delta));
         return;
     }
     WriteJmp(VA_TEX_THUNK, &ButtonTexHook, 6);
-    Log("Button icons: PlayStation.");
+    Log("Button icons: %s.", g_btnAlways ? "PlayStation" : "PlayStation while a DualSense is used natively");
 }

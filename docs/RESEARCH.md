@@ -877,7 +877,7 @@ Reported 2026-11-12: the right-stick camera turned faster the higher the frame r
 
 ## 23. Controller input and button icons (static + data, 2026-11-13)
 
-- **Input.** The game reads pads only through `XINPUT1_3!XInputGetState` (poll `0x00ddb430`), and the
+- **Input** (since then: native DualSense, section 28). The game reads pads only through `XINPUT1_3!XInputGetState` (poll `0x00ddb430`), and the
   keyboard and mouse through DirectInput. There is no DirectInput joystick, HID or PlayStation path, so a
   DualSense works only through Steam Input or DS4Windows (as an Xbox pad).
 - **Data.** The CPK archives in `GameData` (CRI `@UTF` tables, CRILAYLA-compressed files) hold `ui/`
@@ -1053,6 +1053,31 @@ All three tested in game at 2560x1080 on a 1920x1200 screen, not yet on a real u
   gameplay camera through `0x00db53c0`, and `0x00db1fb0`) store them at `cam+0x510` and `cam+0x520`.
 - **Patch** (`src/shake.inl`, `[Display] ScreenShake`, percent, default 100): both calls go through a wrapper
   that scales the two vectors. Read again when the ini changes.
+
+## 28. Native DualSense, rumble (static + in-game log, 2026-12-12)
+
+**Input.** The exe imports three functions from XINPUT1_3, by ordinal: import slots `0x015fd350` (GetCapabilities), `0x015fd354` (GetState),
+`0x015fd358` (SetState). The mod points them at its own functions, which put the DualSense in slot 0 when no XInput controller is there. With
+Steam Input on, the pad does not show up as a HID device inside the game, and slot 0 is Steam's, so nothing native happens.
+
+**Rumble.**
+- Requests: `0x00dda360(pad, heavy, light, ticks)` (161 direct calls) and `0x00dda3b0(pad, heavy[2], light[2], ticks)` with start and end values
+  (6 calls). Both cdecl. They write the pad's entry at `0x01dd05f0` (stride 0x38): heavy `+0x14`/`+0x18`, light `+0x1c`/`+0x20`, time left
+  `+0x2c`, total `+0x30`. `0x00dda900` sends the blend to the pad.
+- The poll `0x00ddb350` takes 1 off the time left every frame, so rumble got shorter above 60 fps (15 ticks: 250 ms at 60 fps, 63 ms at 240).
+  **Patch** (`[Fixes] RumbleFix`): the call at `0x00ddb430` goes through a wrapper that takes off whole 60 Hz ticks. Any controller.
+- Some callers, by return address: `0x00b7d4cb` a bullet deflected while running (heavy motor only, 3 ticks); `0x00b84aaa` and `0x00b84b1a` every
+  object cut, and again about 140 ms after each swing; `0x00bf1619` Blade Mode starts; `0x0093160e` a shared wrapper for hits (strengths up to 3.0).
+
+**DualSense** (`src/dualsense.cpp`, `src/padinput.inl`, `[Controller]`)
+- Reports: USB input 0x01 and output 0x02, Bluetooth 0x31 both ways with a CRC32 (layouts from Linux `hid-playstation.c`). Trigger effects are 11
+  bytes each, at offset 10 (R2) and 21 (L2) of the common part.
+- Haptics: over USB the pad is also a four-channel audio device, and channels 3 and 4 drive the actuators. The waves are computed, there are no
+  sound files. The report's rumble bits (0x01, 0x02) must stay off meanwhile. Bluetooth gets plain rumble.
+- L2 is a wall that gives way; the press counts from 90 of 255. In Blade Mode it is light, kicks back once per cut and pulses when fuel is low. R2 is a light
+  resistance with a gallop while running.
+- All requests of one frame become one effect. Cuts, deflected bullets and the start of Blade Mode have their own.
+- Tested in game over USB at 240 fps. Not tested: Bluetooth, the DualSense Edge, the Linux build.
 
 ## Goals (player list, 2026-11-12/13)
 

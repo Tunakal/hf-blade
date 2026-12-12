@@ -12,6 +12,7 @@
 #include <math.h>
 #include "config.h"
 #include "photoui.h"
+#include "dualsense.h"
 
 // ---------------------------------------------------------------------------
 // Target build (SHA-256 7174741f46ab4c22...ad34). Addresses assume image base 0x400000
@@ -789,6 +790,8 @@ static void PhotoDraw();           // photomode.inl
 static void WeaponSwitchTick();    // weaponswitch.inl
 static void CheatTick();           // cheats.inl
 static void TracePads();           // after the .inl includes
+static void PadInputTick();        // padinput.inl
+static bool PadNativeActive();
 
 // Title screen ("press start"): its alpha movie (movie_ui/Title_Alpha.usm, Raiden's eye glow) only plays
 // correctly at the original frame rate. cTitleStart's update (vtable slot 5) marks the frame unless its
@@ -961,6 +964,7 @@ extern "C" void __cdecl LimiterHook()
     WeaponSwitchTick();
     CheatTick();
     TracePads();
+    PadInputTick();
     TraceState();
     TraceInput();
     {   // InstallCrashGuards: say when the guard caught something (it would have been a crash)
@@ -2330,10 +2334,10 @@ static void InstallCrashGuards()
 #include "movieaspect.inl"
 #include "viewfrustum.inl"
 #include "widelayers.inl"
+#include "padinput.inl"
 
 // Logs which XInput slots have a controller, at start and whenever that changes (checked every 2 s on
-// the main thread). The game reads pads only through XInput, so a DualSense shows up here only when
-// Steam Input (or DS4Windows) presents it as an Xbox controller.
+// the main thread). A DualSense used natively (padinput.inl) is slot 0.
 static void TracePads()
 {
     static DWORD last = 0;
@@ -2352,7 +2356,8 @@ static void TracePads()
         if (g_xinputGet(i, state) == ERROR_SUCCESS) mask |= 1 << i;
     if (mask == lastMask) return;
     lastMask = mask;
-    if (!mask) Log("Controllers: no XInput controller connected (a DualSense needs Steam Input or DS4Windows).");
+    if (PadNativeActive()) Log("Controllers: DualSense, native.");
+    else if (!mask) Log("Controllers: no XInput controller connected.");
     else Log("Controllers: XInput slots%s%s%s%s connected.", mask & 1 ? " 0" : "", mask & 2 ? " 1" : "", mask & 4 ? " 2" : "", mask & 8 ? " 3" : "");
 }
 
@@ -2395,6 +2400,7 @@ static void Install()
     InstallCheats();
     InstallShake();
     InstallButtonIcons(ini);
+    InstallPadInput(ini);
 
     bool ok = Matches("Limiter", VA_LIMITER, kLimiterOrig, sizeof kLimiterOrig);
     ok &= Matches("Clamp", VA_CLAMP_SITE, kClampOrig, sizeof kClampOrig);
@@ -2509,6 +2515,6 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
             Log("---- HF Blade %s, %04d-%02d-%02d ----", cfg::kVersion, t.wYear, t.wMonth, t.wDay);
         }
         Install();
-    }
+    } else if (reason == DLL_PROCESS_DETACH) ds::Shutdown();   // lets go of the DualSense triggers
     return TRUE;
 }
