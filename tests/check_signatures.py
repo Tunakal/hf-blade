@@ -217,6 +217,11 @@ try:
         good = c[0] == 0xE8 and va + 5 + struct.unpack("<i", c[1:])[0] == 0xDE59F0
         print("Frustum  %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
         ok &= good
+    for va, head, k in ((0xF2F86C, "DD05", 0x16DF760), (0xF2F8AD, "DC05", 0x16DF750)):   # radial blur mesh, left and right
+        c = read(pi.hProcess, va + delta, 6)
+        good = c[:2] == bytes.fromhex(head) and struct.unpack("<I", c[2:])[0] == (k + delta) & 0xFFFFFFFF
+        print("BlurMesh %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
+        ok &= good
     p = read(pi.hProcess, 0xA52E2B + delta, 5)   # start-up logos: MOV ECX, boot object; logo object set and cleared at +8C
     good = (p[0] == 0xB9 and struct.unpack("<I", p[1:])[0] == (0x01BE9180 + delta) & 0xFFFFFFFF
             and read(pi.hProcess, 0xA52C5E + delta, 6) == bytes.fromhex("89858C000000")
