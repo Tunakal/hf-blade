@@ -168,7 +168,7 @@ and has not been traced yet.
 
 | Site | Original bytes | Patch |
 |---|---|---|
-| `0x00e039a9` | `DD D8 DD D9 D9 44 24 10` (`FSTP ST0; FSTP ST1; FLD [ESP+0x10]`) | Same instructions plus `FMUL [fixedScale]`, then `JMP 0x00e039b1`. `fixedScale = 30 / MenuFPS`, so the fixed path keeps its per-second rate when the 30 fps mode is unlocked. |
+| `0x00e039a9` | `DD D8 DD D9 D9 44 24 10` (`FSTP ST0; FSTP ST1; FLD [ESP+0x10]`) | Same instructions plus `FMUL [fixedScale]`, then `JMP 0x00e039b1`. `fixedScale = 30 / MenuFPS`, so the fixed path keeps its per-second rate when the 30 fps mode is unlocked. Replaced by the real frame time: see 29. |
 
 - The limiter now uses `MenuFPS` in mode 1.
 - A hotkey (`ToggleKey`, default F9) switches between HFR and the original 60/30 fps behaviour at
@@ -1078,6 +1078,24 @@ Steam Input on, the pad does not show up as a HID device inside the game, and sl
   resistance with a gallop while running.
 - All requests of one frame become one effect. Cuts, deflected bullets and the start of Blade Mode have their own.
 - Tested in game over USB at 240 fps. Not tested: Bluetooth, the DualSense Edge, the Linux build.
+
+## 29. Frame rates below 60 (static + in-game log, 2026-12-12/13)
+
+Asked on Nexus: at 30 fps through the SteamOS limit the game ran at half speed.
+- **Variable path.** `0x00e03970` allows a multiplier up to 2.0 (`0x0163b740`), so code that reads it keeps its speed down to
+  30 fps. Below 30 the game slows down.
+- **Fixed path** (movies). The multiplier was the constant `30 / MenuFPS`. With a limit outside the mod the frames take longer than
+  that, so these scenes ran slower: half speed at MenuFPS 60 and 30 real fps. Found in code, not measured before the change.
+- **Patch.**
+  - `TargetFPS` accepts 30 to 360. The launcher lists 30; PresetKey still cycles 60 and up.
+  - The fixed path uses the real frame time `[0x01be93b0+0x8C]` × 0.03, between 30/360 and 1.0. This applies at every rate.
+  - The per-frame fixes (camera turn, slow-motion and hit-stop counters, Blade Mode drain, jump start, air steering, rumble) scale by
+    `min(mult, g_multCap)`. The cap is 1 as before, and 2.01 when the target is below 60 and the game is not in its 30 fps mode.
+  - The lower clamp follows the faster of TargetFPS and MenuFPS. Before, a MenuFPS above TargetFPS made menus run too fast.
+- **Log.** 30 fps: gameplay 29.9 fps with multiplier 2.000, movie 1.000. 240 fps: movie 240.0 fps with 0.125. The player found the
+  speed normal at 30, and a movie's sound and subtitles in sync at 240.
+- **Not tested:** 40 fps and other rates between 30 and 60, a limit set outside the mod, Steam Deck. QTEs, parry windows and jump
+  height at 30 were not measured one by one.
 
 ## Goals (player list, 2026-11-12/13)
 

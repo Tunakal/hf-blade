@@ -132,7 +132,7 @@ static char      g_dir[MAX_PATH];
 
 extern "C" {
     float     g_minMult = 1.0f;     // read by the naked clamp hook
-    float     g_fixedScale = 1.0f;  // read by the naked fixed-path hook
+    float     g_multCap = 1.0f;     // per-frame fixes scale by min(mult, this): 1 = 60 fps and below as in the game, 2.01 with a target below 60
     uintptr_t g_clampResume = 0;
     uintptr_t g_fixedResume = 0;
     float     g_qteDecay = 0.01f;   // 0.01 per 60 fps frame, scaled by the frame multiplier (and ease)
@@ -187,7 +187,7 @@ extern "C" __declspec(naked) void FrameDeltaHook()
 }
 
 extern "C" {
-    float     g_camScale = 1.0f;        // min(mult, 1) while HFR is on, else 1
+    float     g_camScale = 1.0f;        // min(mult, g_multCap) while HFR is on, else 1
     uintptr_t g_camPitchResume = 0, g_camYawResume = 0;
 }
 extern "C" __declspec(naked) void CamPitchHook()
@@ -217,7 +217,11 @@ static void UpdateFrameScalars()
     const float mult = *reinterpret_cast<float*>(0x01BE942C + g_delta);
     const float ease = g_hfrOn ? g_qteEase : 1.0f;
     g_easeNow = ease;
-    g_camScale = (g_hfrOn && mult > 0.0f && mult < 1.0f) ? mult : 1.0f;
+    // With a target below 60 the per-frame fixes also have to speed things up (mult 2 at 30 fps). Not in the
+    // game's own 30 fps mode (menus, cutscenes): its per-frame values are made for 30.
+    g_multCap = (g_hfrOn && g_targetFps < 60 && *reinterpret_cast<const int*>(VA_RATE_MODE + g_delta) != 1) ? 2.01f : 1.0f;
+    const bool scale = g_hfrOn && mult > 0.0f && mult < g_multCap;
+    g_camScale = scale ? mult : 1.0f;
     g_qteDecay = 0.01f * mult * ease;
     g_viewerStep = 0.0872665f * (mult > 0.0f ? mult : 1.0f);
     acc += mult;
@@ -228,7 +232,7 @@ static void UpdateFrameScalars()
     const int decayTicks = int(accDecay);
     accDecay -= decayTicks;
     g_ticksDecay = decayTicks;
-    g_ticksSlow = (g_hfrOn && mult > 0.0f && mult < 1.0f) ? ticks : 1;
+    g_ticksSlow = scale ? ticks : 1;
 }
 
 extern "C" {
@@ -275,8 +279,8 @@ extern "C" __declspec(naked) void LerpPlayerHook()
     }
 }
 
-// Replaces "FMUL dword [ESI+0x338C]" (CALL + NOP). Scales the per-frame drain by min(mult, 1):
-// unchanged at 60 fps and below, real-time above 60 fps.
+// Replaces "FMUL dword [ESI+0x338C]" (CALL + NOP). Scales the per-frame drain by min(mult, g_multCap):
+// real-time above 60 fps and with a target below 60, otherwise unchanged.
 extern "C" __declspec(naked) void BladeDrainHook()
 {
     __asm {
@@ -284,10 +288,10 @@ extern "C" __declspec(naked) void BladeDrainHook()
         push    eax
         mov     eax, dword ptr [g_multPtr]
         fld     dword ptr [eax]         // st0 = mult, st1 = drain
-        fld1                            // st0 = 1, st1 = mult
+        fld     dword ptr [g_multCap]   // st0 = cap, st1 = mult
         fcomi   st, st(1)
-        fcmovnb st, st(1)               // 1 >= mult -> use mult
-        fstp    st(1)                   // st0 = min(mult, 1), st1 = drain
+        fcmovnb st, st(1)               // cap >= mult -> use mult
+        fstp    st(1)                   // st0 = min(mult, cap), st1 = drain
         fmulp   st(1), st
         pop     eax
         ret
@@ -387,11 +391,11 @@ extern "C" __declspec(naked) void TugDecayHook()
 
 static void ApplyMode()
 {
-    // HFR on : variable path may go down to 60/TargetFPS; the fixed (30 fps) path keeps its
-    //          per-second rate at MenuFPS by scaling its constant 1.0 by 30/MenuFPS.
-    // HFR off: original game behaviour (60/30 fps, clamp 1.0, fixed multiplier 1.0).
-    g_minMult    = g_hfrOn ? 60.0f / float(g_targetFps) : 1.0f;
-    g_fixedScale = g_hfrOn ? 30.0f / float(g_menuFps)   : 1.0f;
+    // HFR on : the variable path may go down to 60 / the fastest rate in use. The menus take this path too,
+    //          so a target below MenuFPS must not raise the limit (they would run too fast).
+    // HFR off: original game behaviour (60/30 fps, clamp 1.0).
+    const int top = g_targetFps > g_menuFps ? g_targetFps : g_menuFps;
+    g_minMult = g_hfrOn && top > 60 ? 60.0f / float(top) : 1.0f;
 }
 
 template <typename T> static T* At(uintptr_t va) { return reinterpret_cast<T*>(va + g_delta); }
@@ -653,15 +657,27 @@ extern "C" __declspec(naked) void ClampHook()
 // ---------------------------------------------------------------------------
 // Hook 1b: fixed-multiplier path (variable timing disabled, game runs its 30 fps mode)
 // Original: FSTP ST0; FSTP ST1; FLD [ESP+0x10] (the constant 1.0 passed by the main loop)
-// New:      same, then FMUL [g_fixedScale]. Reached by JMP, so ESP is unchanged.
+// New:      the real frame time [ESI+0x8C] in 30 fps frames instead of the constant, so these scenes keep
+//           their speed at any rate, also when something outside the mod (SteamOS, a driver) limits it.
 // ---------------------------------------------------------------------------
+extern "C" float __cdecl FixedStep(float frameMs)
+{
+    if (!g_hfrOn) return 1.0f;
+    const float step = frameMs * 0.03f;              // 33.3 ms = 1.0
+    const float least = 30.0f / float(cfg::kMaxFps); // never 0: the game divides by the multiplier
+    return step >= 1.0f ? 1.0f : step > least ? step : least;
+}
+
 extern "C" __declspec(naked) void FixedHook()
 {
     __asm {
         fstp  st(0)
-        fstp  st(1)
-        fld   dword ptr [esp + 0x10]
-        fmul  dword ptr [g_fixedScale]
+        fstp  st(1)                             // ST0 = now
+        pushad
+        push  dword ptr [esi + 0x8C]
+        call  FixedStep                         // ST0 = step, ST1 = now
+        add   esp, 4
+        popad
         jmp   dword ptr [g_fixedResume]
     }
 }
@@ -975,13 +991,11 @@ extern "C" void __cdecl LimiterHook()
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
     UpdateRepeatTick(mode30);
     int fps = g_hfrOn ? (mode30 ? g_menuFps : g_targetFps) : (mode30 ? 30 : 60);
-    {   // title screen at TitleFPS; the fixed (30 fps) path is rescaled to match while it is up
+    {   // title screen at TitleFPS
         static bool wasTitle = false;
         const bool title = g_hfrOn && g_titleFps > 0 && (g_frameNo - g_titleFrame) < 4;
         if (title) fps = mode30 ? g_titleFps : (g_titleFps < 60 ? 60 : g_titleFps);
         if (title != wasTitle) {
-            if (title) g_fixedScale = 30.0f / float(mode30 ? g_titleFps : g_menuFps);
-            else ApplyMode();
             Log("Title screen %s (%d fps).", title ? "entered" : "left", fps);
             wasTitle = title;
         }
@@ -1147,7 +1161,7 @@ extern "C" {
     uintptr_t g_airBlendResume = 0;
 }
 
-// Replaces "FLD [ESI+0x910]" (CALL + NOP): the step, times (2 + mult) / (3 * mult) above 60 fps. The step
+// Replaces "FLD [ESI+0x910]" (CALL + NOP): the step, times (2 + mult) / (3 * mult) while mult < g_multCap. The step
 // already contains mult, so this leaves the slow-motion rate times (2 + mult) / 3.
 extern "C" __declspec(naked) void JumpImpulseHook()
 {
@@ -1155,8 +1169,8 @@ extern "C" __declspec(naked) void JumpImpulseHook()
         push    eax
         mov     eax, dword ptr [g_multPtr]
         fld     dword ptr [esi + 0x910]
-        fld1
-        fld     dword ptr [eax]         // st0 = mult, st1 = 1, st2 = step
+        fld     dword ptr [g_multCap]
+        fld     dword ptr [eax]         // st0 = mult, st1 = cap, st2 = step
         fcomi   st, st(1)
         jae     plain
         fstp    st(1)                   // st0 = mult, st1 = step
@@ -1178,7 +1192,7 @@ extern "C" __declspec(naked) void JumpImpulseHook()
 extern "C" float __cdecl AirKeep(float k)
 {
     const float m = *reinterpret_cast<const float*>(g_multPtr);
-    return (m > 0.0f && m < 1.0f) ? powf(k, m) : k;
+    return (m > 0.0f && m < g_multCap) ? powf(k, m) : k;
 }
 
 extern "C" __declspec(naked) void AirBlendHook()   // st0 = k; EAX, ECX and EDX are dead here
@@ -2446,8 +2460,8 @@ static void Install()
         WriteJmp(VA_CAM_YAW, &CamYawHook, sizeof kCamTurnOrig);
         Log("Camera: stick turn speed scaled to real time.");
     }
-    Log("Patched: TargetFPS=%d MenuFPS=%d minMult=%.3f fixedScale=%.3f ToggleKey=0x%02X PresetKey=0x%02X base=0x%08X",
-        g_targetFps, g_menuFps, g_minMult, g_fixedScale, g_toggleKey, g_presetKey, (unsigned)base);
+    Log("Patched: TargetFPS=%d MenuFPS=%d minMult=%.3f ToggleKey=0x%02X PresetKey=0x%02X base=0x%08X",
+        g_targetFps, g_menuFps, g_minMult, g_toggleKey, g_presetKey, (unsigned)base);
 
     // Menu model viewers (stick turns the model): same turn speed at any frame rate. In the 30 fps mode the
     // multiplier is 30/fps (FixedHook), in the 60 fps mode 60/fps, so 5 deg * mult keeps the original speed in both.

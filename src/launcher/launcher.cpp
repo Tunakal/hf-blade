@@ -1677,6 +1677,7 @@ static void FillCombos(HWND dlg, bool keep)
     };
     HWND fps = GetDlgItem(dlg, IDC_FPS), menu = GetDlgItem(dlg, IDC_MENUFPS);
     const int fpsV = reset(fps, cfg::ClampFps(ReadInt(L"General", L"TargetFPS", cfg::kTargetFps)));
+    swprintf_s(buf, L"%d fps", cfg::kLowFps); AddItem(fps, buf, cfg::kLowFps);
     for (int p : cfg::kPresets) { swprintf_s(buf, L"%d fps", p); AddItem(fps, buf, p); }
     SelectValue(fps, fpsV);
     const int menuV = reset(menu, ReadInt(L"General", L"MenuFPS", cfg::kMenuFps));

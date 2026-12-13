@@ -15,7 +15,8 @@ static const char kVersion[] = HFB_VERSION_STR;   // version.h
 static const int kPresets[] = { 60, 90, 120, 144, 165, 240, 360 };
 static const int kPresetCount = int(sizeof kPresets / sizeof kPresets[0]);
 
-static const int kMinFps = 60, kMaxFps = 360;   // TargetFPS range
+static const int kMinFps = 30, kMaxFps = 360;   // TargetFPS range. Below 60 only from the launcher or the ini, not with PresetKey
+static const int kLowFps = 30;                  // the launcher's choice below the presets
 static const int kMinMenuFps = 30;              // MenuFPS range: 30..kMaxFps, 0 = same as TargetFPS
 
 // Defaults ([section] key).
