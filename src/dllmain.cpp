@@ -714,6 +714,48 @@ static void Pace(int fps)
     g_deadline += period;
 }
 
+// Frame times, from the moment each frame is handed to Present (when it reaches the screen is not known).
+static const int kStatFrames = 600;
+static float g_ftMs[kStatFrames], g_workMs[kStatFrames];   // present to present; end of the wait to present
+static int   g_ftCount = 0, g_ftLate = 0;
+static int64_t g_paceEnd = 0;   // when the last wait ended
+static int   g_paceFps = 0;     // the rate it waited for
+
+static void FrameTimeSample(int64_t now)   // just before Present
+{
+    static int64_t last = 0;
+    if (g_logStats && last && g_paceEnd && g_paceFps && g_ftCount < kStatFrames) {
+        const double toMs = 1000.0 / double(g_freq.QuadPart);
+        const float ms = float(double(now - last) * toMs);
+        g_ftMs[g_ftCount] = ms;
+        g_workMs[g_ftCount] = float(double(now - g_paceEnd) * toMs);
+        if (ms > 1250.0f / float(g_paceFps)) ++g_ftLate;
+        ++g_ftCount;
+    }
+    last = now;
+}
+
+static int CompareFloat(const void* a, const void* b)
+{
+    const float x = *static_cast<const float*>(a), y = *static_cast<const float*>(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+static void LogFrameTimes()
+{
+    const int n = g_ftCount;
+    if (n >= 100) {
+        double sum = 0;
+        for (int i = 0; i < n; ++i) sum += g_ftMs[i];
+        qsort(g_ftMs, n, sizeof g_ftMs[0], CompareFloat);
+        qsort(g_workMs, n, sizeof g_workMs[0], CompareFloat);
+        const int hi = n * 99 / 100;
+        Log("frame times: target %.1f ms, avg %.1f, 1%% low %.1f, 1%% high %.1f, worst %.1f, late %d of %d; work median %.1f, 1%% high %.1f ms",
+            1000.0f / float(g_paceFps), sum / n, g_ftMs[n / 100], g_ftMs[hi], g_ftMs[n - 1], g_ftLate, n, g_workMs[n / 2], g_workMs[hi]);
+    }
+    g_ftCount = g_ftLate = 0;
+}
+
 static void Stats()
 {
     static int frames = 0;
@@ -721,10 +763,11 @@ static void Stats()
     if (!g_logStats) return;
     int64_t now = Now();
     if (windowStart == 0) windowStart = now;
-    if (++frames < 600) return;
+    if (++frames < kStatFrames) return;
     double secs = double(now - windowStart) / double(g_freq.QuadPart);
     Log("fps=%.1f hfr=%d mode=%d mult=%.3f scale=%.5f minMult=%.3f",
         frames / secs, g_hfrOn, *At<int>(VA_RATE_MODE), *At<float>(VA_FRAME_MULT), *At<float>(VA_MULT_SCALE), g_minMult);
+    LogFrameTimes();
     frames = 0;
     windowStart = now;
 }
@@ -967,6 +1010,7 @@ extern "C" void __cdecl LimiterHook()
 {
     ++g_frameNo;
     PhotoDraw();   // photo-mode menu into the back buffer, before the frame is shown
+    FrameTimeSample(Now());
     g_present();
     PollToggle();
     PollPreset();
@@ -1000,8 +1044,11 @@ extern "C" void __cdecl LimiterHook()
             wasTitle = title;
         }
     }
+    if (g_paceFps && g_paceFps != fps) LogFrameTimes();   // the rate changed (menu, movie, F8): start a new count
     Pace(fps);
+    g_paceFps = fps;
     Stats();
+    g_paceEnd = Now();   // after the log line, so writing it is not counted as work
 }
 
 // ---------------------------------------------------------------------------
