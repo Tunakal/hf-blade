@@ -1097,6 +1097,36 @@ Asked on Nexus: at 30 fps through the SteamOS limit the game ran at half speed.
 - **Not tested:** 40 fps and other rates between 30 and 60, a limit set outside the mod, Steam Deck. QTEs, parry windows and jump
   height at 30 were not measured one by one.
 
+## 30. Waiting on the main thread (sampling profiler, static, title-screen tests, 2026-12-14)
+
+Reported on Nexus: the fps drops during QTEs. In Sundowner's opening mash QTE the author's log showed 162 fps against 212 just before.
+- **Profiler** (outside the mod, not in the repo): samples the main thread's stack. At the title screen 58-67% of the main thread's samples were
+  in one call from the main loop, `0x00eae710`.
+- **What it is.** Eye adaptation. The render job `0x00a2f510` copies the average scene colour into a ring of four textures (`0x01be0718`,
+  stride 0x4C, newest index `[0x01edab9c]`). `0x00eae710` locks the one before the newest, turns the pixel into a brightness and calls
+  `0x00eace00`, which moves the exposure a fixed fraction towards it. One step per call, so the eye adapts faster the higher the fps.
+- **The wait.** Through dgVoodoo the lock takes 2-3 ms when the card is busy. Locking the oldest texture, `D3DLOCK_DONOTWAIT` and an event
+  query that had already finished made no difference. With the card idle (160 fps cap) the lock takes 0.1-0.2 ms.
+- **Measured** at the title screen, 1920x1200, RTX 5070 Ti laptop, target 360, same 25 s of the loop:
+
+| | fps | GPU load |
+|---|---|---|
+| dgVoodoo, as in the game | 200 | 72% |
+| dgVoodoo, no readback at all | 289 | 99% |
+| dgVoodoo, **EyeAdaptFix** (two runs) | 277, 265 | 97% |
+| Windows' own D3D9, as in the game | 245 | 92% |
+| Windows' own D3D9, no readback | 246 | 92% |
+
+  So the wait is a dgVoodoo matter. ReShade's dll made no difference (199 without it; no effects were on).
+- **Patch** (`eyeadapt.inl`, `[General] EyeAdaptFix`): one step per 1/60 s from the last pixel known. The pixel is read again at every step, or
+  10 times a second while a read costs more than 0.5 ms. Each slow read still makes one frame longer.
+- **Empty controller slots** (`padinput.inl`): the game calls `XInputGetState` for four slots every frame (`0x00ddb350`), and an empty slot
+  costs about 0.1 ms. The mod now asks an empty slot once a second (`[Controller] PollEmptySlots=1` = every frame). Only while
+  `DualSense=1`, because the hook belongs to it. A controller plugged in during play is found within about a second.
+- **In game** (Sundowner, target 240, dgVoodoo): the opening QTE runs at 228-236 fps instead of 161-163, the fight mostly at 210-240 instead of
+  155-200. The slowest 1% of frames stays near 7 ms, because of the 10 slow reads a second.
+- **Not known:** whether the Nexus reporter uses dgVoodoo.
+
 ## Goals (player list, 2026-11-12/13)
 
 Done or mostly done: resolution and wide screen, quick boss-weapon switch, up to 360 Hz, photo mode.

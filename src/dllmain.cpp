@@ -720,6 +720,11 @@ static float g_ftMs[kStatFrames], g_workMs[kStatFrames];   // present to present
 static int   g_ftCount = 0, g_ftLate = 0;
 static int64_t g_paceEnd = 0;   // when the last wait ended
 static int   g_paceFps = 0;     // the rate it waited for
+// LogStats=2: separate counts for QTEs (a prompt is on screen) and slow motion (Blade Mode, hit-stop).
+static int   g_statScene = 0;   // 0 = play, 1 = slow motion, 2 = QTE
+static int   StatScene();       // below, after the code it asks
+static int   KeptPieces();
+static void  LogLumaStats();
 
 static void FrameTimeSample(int64_t now)   // just before Present
 {
@@ -744,7 +749,7 @@ static int CompareFloat(const void* a, const void* b)
 static void LogFrameTimes()
 {
     const int n = g_ftCount;
-    if (n >= 100) {
+    if (n >= (g_logStats >= 2 ? 20 : 100)) {
         double sum = 0;
         for (int i = 0; i < n; ++i) sum += g_ftMs[i];
         qsort(g_ftMs, n, sizeof g_ftMs[0], CompareFloat);
@@ -752,6 +757,11 @@ static void LogFrameTimes()
         const int hi = n * 99 / 100;
         Log("frame times: target %.1f ms, avg %.1f, 1%% low %.1f, 1%% high %.1f, worst %.1f, late %d of %d; work median %.1f, 1%% high %.1f ms",
             1000.0f / float(g_paceFps), sum / n, g_ftMs[n / 100], g_ftMs[hi], g_ftMs[n - 1], g_ftLate, n, g_workMs[n / 2], g_workMs[hi]);
+        if (g_logStats >= 2) {
+            static const char* const kScene[] = { "play", "slow motion", "QTE" };
+            Log("  that was: %s, %.1f fps, %d kept pieces", kScene[g_statScene], 1000.0 * n / sum, KeptPieces());
+            LogLumaStats();
+        }
     }
     g_ftCount = g_ftLate = 0;
 }
@@ -1045,6 +1055,10 @@ extern "C" void __cdecl LimiterHook()
         }
     }
     if (g_paceFps && g_paceFps != fps) LogFrameTimes();   // the rate changed (menu, movie, F8): start a new count
+    if (g_logStats >= 2) {
+        const int scene = StatScene();
+        if (scene != g_statScene) { LogFrameTimes(); g_statScene = scene; }
+    }
     Pace(fps);
     g_paceFps = fps;
     Stats();
@@ -2396,6 +2410,23 @@ static void InstallCrashGuards()
 #include "viewfrustum.inl"
 #include "widelayers.inl"
 #include "padinput.inl"
+#include "eyeadapt.inl"
+static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
+
+// For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
+static int StatScene()
+{
+    static const uintptr_t VA_PROMPT_ON = 0x01DC1274, VA_PROMPT_OPERAND = 0x00CBC8F7;
+    static const bool known = *At<uint32_t>(VA_PROMPT_OPERAND) == uint32_t(VA_PROMPT_ON + g_delta);
+    if (known && *At<int>(VA_PROMPT_ON)) return 2;
+    return g_worldSlow ? 1 : 0;
+}
+static int KeptPieces()   // read without the lock: only a number for the log
+{
+    int n = 0;
+    for (int i = 0; i < g_evCount && i < int(_countof(g_events)); ++i) n += g_events[i].n;
+    return n;
+}
 
 // Logs which XInput slots have a controller, at start and whenever that changes (checked every 2 s on
 // the main thread). A DualSense used natively (padinput.inl) is slot 0.
@@ -2529,6 +2560,8 @@ static void Install()
             Log("Menu model viewers: turn speed scaled to real time (%u sites).", (unsigned)_countof(VA_VIEWER_SPIN));
         }
     }
+
+    InstallEyeAdapt(ini);
 
     // Depends on LimiterHook updating g_qteDecay / g_ticks60 every frame.
     InstallQte(ini);

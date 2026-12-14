@@ -251,6 +251,13 @@ try:
     good = p[:3] == bytes.fromhex("391C8D") and struct.unpack("<I", p[3:7])[0] == want and p[7:] == bytes.fromhex("744F")
     print("ModePick %s %s" % (p.hex(" "), "OK" if good else "MISMATCH"))
     ok &= good
+    p = read(pi.hProcess, 0xEAE744 + delta, 12)   # eye adaptation: ring index, then CALL lock and CALL unlock
+    c1, c2 = read(pi.hProcess, 0xEAE766 + delta, 5), read(pi.hProcess, 0xEAE7E0 + delta, 5)
+    good = (p == bytes.fromhex("85C07507B803000000EB0148")
+            and c1[0] == 0xE8 and 0xEAE766 + 5 + struct.unpack("<i", c1[1:])[0] == 0xF97440
+            and c2[0] == 0xE8 and 0xEAE7E0 + 5 + struct.unpack("<i", c2[1:])[0] == 0xF97510)
+    print("EyeAdapt %s %s" % (p.hex(" "), "OK" if good else "MISMATCH"))
+    ok &= good
     print("RESULT:", "PASS" if ok else "FAIL")
 finally:
     k32.TerminateProcess(pi.hProcess, 0)

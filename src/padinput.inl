@@ -21,6 +21,7 @@ static XInputGetCapsFn  g_xiCaps = nullptr;
 static struct PadInput {
     bool enabled = false, triggers = true, rumbleFix = true, log = false;
     bool realPad = false;         // slot 0 has an XInput controller
+    bool slowPoll = true;         // ask empty slots once a second
     bool wall = false, l2Down = false;   // Blade Mode trigger: the press counts once the wall gives way
     bool blade = false;
     int  bladePct = 60;           // [Controller] BladeModeRumble: the game's own rumble requests during Blade Mode
@@ -48,9 +49,22 @@ static const char* PadSteamName()
     return strstr(t, "[slot 0]") ? "another controller through Steam Input" : "an XInput controller";
 }
 
+// The game asks for all four pads every frame, and XInput takes about 0.1 ms to say that a slot is empty. At 240 fps that is a tenth
+// of the frame, so an empty slot is asked again only once a second.
+static DWORD PadRealState(DWORD slot, void* out)
+{
+    static ULONGLONG retryAt[4] = {};
+    if (slot >= 4) return g_xiGet(slot, out);
+    const ULONGLONG now = GetTickCount64();
+    if (g_pad.slowPoll && now < retryAt[slot]) return ERROR_DEVICE_NOT_CONNECTED;
+    const DWORD r = g_xiGet(slot, out);
+    retryAt[slot] = r == ERROR_DEVICE_NOT_CONNECTED ? now + 1000 + slot * 50 : 0;   // not all in the same frame
+    return r;
+}
+
 static DWORD WINAPI PadGetState(DWORD slot, void* out)
 {
-    const DWORD r = g_xiGet(slot, out);
+    const DWORD r = PadRealState(slot, out);
     if (slot != 0) return r;
     const bool real = r == ERROR_SUCCESS;
     if (real != g_pad.realPad) {
@@ -284,6 +298,7 @@ static void InstallPadInput(const char* ini)
     WriteBytes(VA_XI_CAPS, &caps, 4);
     WriteBytes(VA_XI_GET, &get, 4);
     WriteBytes(VA_XI_SET, &set, 4);
+    g_pad.slowPoll = GetPrivateProfileIntA("Controller", "PollEmptySlots", 0, ini) == 0;   // 1 = every frame, as in the game
     g_xinputGet = &PadGetState;              // photo mode and the weapon switch read the same pad
     if (rumbleOk) { WriteJmp(VA_RUMBLE, &RumbleHook, 5); WriteJmp(VA_RUMBLE_RAMP, &RumbleRampHook, 5); }
 
