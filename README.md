@@ -7,7 +7,7 @@
 
 An open-source enhancement mod for *METAL GEAR RISING: REVENGEANCE* (PC, Steam). The goal is a
 remaster-like experience:
-- high frame rate (60–360 fps) with real-time gameplay, QTE, Blade Mode, camera and menu timing;
+- any frame rate from 30 to 360 fps with real-time gameplay, QTE, Blade Mode, camera and menu timing;
 - 16:10, wide and ultrawide with an aspect-correct FOV, and optional supersampling;
 - persistent cut debris and enemy bodies;
 - a photo mode: freeze, free camera with mouse look, frame step and slow motion, an on-screen menu;
@@ -19,7 +19,7 @@ remaster-like experience:
 **[Download](https://github.com/Tunakal/hf-blade/releases/latest)** ·
 **[Wiki](https://github.com/Tunakal/hf-blade/wiki)**: installation, photo mode, every setting, troubleshooting.
 
-> Status: **work in progress.** Confirmed in game: 120 and 360 fps, the unlocked menus, 16:10,
+> Status: **work in progress.** Confirmed in game: 30, 120, 240 and 360 fps, the unlocked menus, 16:10,
 > supersampling, the Sundowner shield QTE, persistent bodies and debris (including objective progress
 > and zandatsu), the photo mode and its menu, the boss-weapon switch and the cheats. Ultrawide is
 > untested. Keep a backup of your save.
@@ -82,7 +82,7 @@ The engine scales its simulation by a per-frame multiplier measured in 60 fps un
 
 The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
 
-1. **Frame rate.** The multiplier's minimum is lowered to `60 / TargetFPS`, and the game's 30/60 limiter
+1. **Frame rate.** The multiplier's minimum is lowered to match the chosen frame rate, and the game's 30/60 limiter
    is replaced with a precise one. Fullscreen uses the screen's own refresh rate.
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
    slow-downs and hit-stop, jumps, the camera turn speed, menu auto-repeat and turning models in menus.
