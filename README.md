@@ -84,6 +84,7 @@ The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
 
 1. **Frame rate.** The multiplier's minimum is lowered to match the chosen frame rate, and the game's 30/60 limiter
    is replaced with a precise one. Fullscreen uses the screen's own refresh rate.
+   The automatic brightness no longer makes the game wait for the graphics card (a large gain with dgVoodoo).
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
    slow-downs and hit-stop, jumps, the camera turn speed, menu auto-repeat and turning models in menus.
 3. **Wide screens.** The "1920x1080" option is rendered at your screen's size with an aspect-correct
