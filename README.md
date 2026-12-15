@@ -101,8 +101,8 @@ never modified. Addresses and evidence: [docs/RESEARCH.md](docs/RESEARCH.md).
 - Some antivirus products flag the `dinput8.dll` proxy as a false positive. Add an exclusion for the
   game folder, or build it yourself.
 - The quick weapon switch (off by default) can crash the game right after a boss-weapon attack.
-- The DualSense features need Steam Input off for the game and no other controller in use. Over Bluetooth, which is untested, there
-  is plain rumble instead of haptics. A DualShock 4 works only through Steam Input or DS4Windows.
+- The DualSense features need Steam Input off for the game and no other controller in use. Over Bluetooth there is plain rumble
+  instead of haptics. A DualShock 4 works only through Steam Input or DS4Windows.
 
 More, with fixes: [Troubleshooting](https://github.com/Tunakal/hf-blade/wiki/Troubleshooting).
 
