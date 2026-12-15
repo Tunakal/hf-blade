@@ -1,0 +1,82 @@
+// Stick-gesture and attack-buffer input windows ([Fixes] InputWindowFix). See docs/RESEARCH.md section 31.
+// The stick-gesture recognizer 0x00b84e50 (thiscall, ECX = player, plain RET) and the countdown block right after
+// both of its call sites decrement integer frame counters by 1 per rendered frame without reading the frame
+// multiplier, so double-forward + attack, back-forward + attack, 360 spin and attack buffers shrink above 60 fps.
+// Wrapping both calls pre-adjusts active (> 0) counters so each frame's net change is -g_ticksSlow (0/1 above 60 fps,
+// 1 at 60 fps or with F9 off, up to 2 below 60 fps).
+
+static const uintptr_t VA_STICK_GESTURE = 0x00B84E50;
+static const uintptr_t VA_INPUT_WIN[2] = { 0x00B93AD5, 0x00A9A7C0 };   // Raiden (0x00b93790), Sam / Blade Wolf (0x00a9a4c0)
+static const uint8_t kInputWinOrig[2][5] = {
+    { 0xE8, 0x76, 0x13, 0xFF, 0xFF },   // CALL 0x00b84e50
+    { 0xE8, 0x8B, 0xA6, 0x0E, 0x00 },   // CALL 0x00b84e50
+};
+static const char* const kInputWinNames[2] = { "InputWin0", "InputWin1" };
+
+extern "C" {
+    uintptr_t g_stickGesture = 0;
+}
+
+// Pre-adjust active (> 0) frame-counted windows before 0x00b84e50 and the caller's trailing DEC block run.
+// Each listed field is decremented by 1 while active, so adding 1 (ticks == 0) yields net 0 and subtracting
+// (ticks - 1) clamped to >= 1 (ticks > 1) lets the game's own active branch decrement it to 0.
+extern "C" void __cdecl InputWindowPre(uint8_t* pl)
+{
+    const int32_t ticks = g_ticksSlow;
+    if (ticks == 1 || !pl) return;
+    static const uint32_t kOffsets[] = {
+        // Inside 0x00b84e50 (all decremented while > 0):
+        0x25C8, 0x25CC, 0x25D0, 0x25D4, 0x25D8, 0x25DC, 0x25E0, 0x25E4,   // 8 octant timers (360 spin, set to 22)
+        0x25EC,                                                            // tap-1 -> tap-2 interval (set to 20 / 10)
+        0x25F4,                                                            // back-forward + attack window (set to 10)
+        0x25F8,                                                            // double-forward + attack window (set to 10)
+        0x2608,                                                            // stick-flick rising-edge hold (set to 5)
+        0x2610,                                                            // flick-from-neutral window (set to 10)
+        // Caller-side, decremented while != 0 immediately after CALL 0x00b84e50 in both callers:
+        0x2568, 0x256C,                                                    // light / heavy attack buffers (set to 10 / 14)
+        0x25B4, 0x25B8, 0x25BC,                                            // caller-side input windows
+    };
+    for (uint32_t off : kOffsets) {
+        int32_t* p = reinterpret_cast<int32_t*>(pl + off);
+        const int32_t v = *p;
+        if (v <= 0) continue;
+        if (ticks <= 0) {
+            *p = v + 1;
+        } else {
+            const int32_t nv = v - (ticks - 1);
+            *p = nv > 1 ? nv : 1;
+        }
+    }
+}
+
+// Replaces CALL 0x00b84e50 (thiscall, ECX = player, plain RET). Preserves every register, flags and stack.
+extern "C" __declspec(naked) void InputWindowHook()
+{
+    __asm {
+        pushad
+        pushfd
+        push  ecx
+        call  InputWindowPre
+        add   esp, 4
+        popfd
+        popad
+        jmp   dword ptr [g_stickGesture]
+    }
+}
+
+static void InstallInputWindow(const char* ini)
+{
+    if (!GetPrivateProfileIntA("Fixes", "InputWindowFix", 1, ini)) {
+        Log("Input windows: off (InputWindowFix=0).");
+        return;
+    }
+    g_stickGesture = VA_STICK_GESTURE + g_delta;
+    unsigned n = 0;
+    for (int i = 0; i < 2; ++i) {
+        if (!Matches(kInputWinNames[i], VA_INPUT_WIN[i], kInputWinOrig[i], 5)) continue;
+        WriteCall(VA_INPUT_WIN[i], &InputWindowHook, 5);
+        ++n;
+    }
+    if (n) Log("Input windows: stick double-tap and attack windows run in real time (%u sites).", n);
+    else Log("Input windows: signatures do not match. Not applied.");
+}

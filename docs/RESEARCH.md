@@ -788,7 +788,20 @@ switch now waits until `0x11A4 == 0` and `0x2658 != 0` have both held for `Settl
   the crash's call stack (Frida exception handler). `QuietMs` default lowered
 to 300.
 
-**Settings:** `[WeaponSwitch]` `Enabled`, `PadButton` (XInput mask, default 2 = D-pad down), `Key`., `QuietMs`.
+**Solved (2026-12-15, log + crash probe + in game):**
+- `0x00b7d0c0` is not a busy check: it returns the boss weapon object `[player+0xff8]`, so after `0x00b7d0e0` it is 0 at once.
+- A vectored exception handler at `0x00e23924` caught the crash 3 frames after a request 2 → 4 made right after a L'Étranger attack, while
+  the new weapon was still loading. The table pointer was committed read-write memory, but the scan had gone 77838 entries without its
+  `0x7fff` end: the old weapon's motion data had been freed and reused, and Raiden's current motion still pointed into it.
+- **Fix 1 (`Freeze`):** like the game's menu, which runs while the game is paused, the world stands still (`0x01bea070` bit 31) from the
+  request to the attach. The load goes on meanwhile, usually 7-8 frames. 14 swaps after boss-weapon attacks: no crash.
+- **Fix 2 (`IdleReset`):** after that, a swap while L'Étranger was still in hand left Raiden sunk into the floor until he moved: his idle
+  was still the old weapon's motion. `0x00a8caf0` is SetAction(action, step, a, b) for any object (3934 callers; keeps the previous action at
+  `+0x628`); after the attach, with Raiden in action 0, `SetAction(0, 0, 0, 0)` starts the idle again. 14 swaps: no sinking, no crash.
+- The 0.3.3 diagnostics: `Debug=1` logs every step ("ws ...") and installs the crash probe.
+
+**Settings:** `[WeaponSwitch]` `Enabled`, `PadButton` (XInput mask, default 2 = D-pad down), `Key`, `QuietMs`, `SettleMs`, `Freeze` (1),
+`IdleReset` (1), `Debug` (0).
 
 ## 19b. Menu auto-repeat (static, 2026-11-13)
 
@@ -1126,6 +1139,50 @@ Reported on Nexus: the fps drops during QTEs. In Sundowner's opening mash QTE th
 - **In game** (Sundowner, target 240, dgVoodoo): the opening QTE runs at 228-236 fps instead of 161-163, the fight mostly at 210-240 instead of
   155-200. The slowest 1% of frames stays near 7 ms, because of the 10 slow reads a second.
 - **Not known:** whether the Nexus reporter uses dgVoodoo.
+
+## 31. Stick-gesture and attack input windows (static, 2026-12-15)
+
+- **Cause:** Player stick-gesture recognition `0x00b84e50` (thiscall, `ECX` = player, plain `RET`) and
+  the countdown block immediately after both of its callers decrement integer frame timers by 1 per
+  rendered frame without reading the frame multiplier `0x01be942c` or `[player+0x910]`. Above 60 fps
+  every window shrinks proportionally (halved at 120 fps, quartered at 240 fps).
+- **Call sites** (the only two callers of `0x00b84e50` in the exe; both controller stick and keyboard
+  WASD go through this path):
+  - `0x00b93ad5` (`E8 76 13 FF FF`) in Raiden's `UpdateInput` (`0x00b93790`);
+  - `0x00a9a7c0` (`E8 8B A6 0E 00`) in the base `UpdateInput` (`0x00a9a4c0`), used by Jetstream Sam
+    and Blade Wolf.
+- **Counters covered:**
+  - Inside `0x00b84e50` (decremented while `> 0`): 8 spin octants `+0x25C8..+0x25E4` (set to 22),
+    tap-1 to tap-2 interval `+0x25EC` (20, re-armed to 10), back-forward + attack `+0x25F4` (10),
+    double-forward + attack `+0x25F8` (10), stick-flick hold `+0x2608` (5), and flick-from-neutral
+    `+0x2610` (10).
+  - Immediately after the call in both callers (decremented while `!= 0`): light/heavy attack buffers
+    `+0x2568` / `+0x256C` (10, or 14 in action `0x4E`) and `+0x25B4`, `+0x25B8`, `+0x25BC`.
+- **Patch** (`src/inputwindow.inl`, `[Fixes] InputWindowFix`, default 1): replaces both 5-byte `CALL`
+  instructions with a naked wrapper that calls `InputWindowPre(pl)` (preserving all registers, flags
+  and stack) and tail-jumps to `0x00b84e50`. For each active (`> 0`) counter, `InputWindowPre` adds 1
+  when `g_ticksSlow == 0` (net 0 after the game's `DEC`), leaves it untouched when `g_ticksSlow == 1`
+  (identical at 60 fps and with F9 off), and subtracts `g_ticksSlow - 1` clamped to at least 1 when
+  `g_ticksSlow > 1` so the game's own active branch still decrements it to 0.
+- **Left out:** the remaining unaudited counters in the callers' trailing block (such as chord timers
+  `+0x2590`/`+0x2594`, `+0xE78`/`+0xE7C` and the parry stick-held `INC` counter `+0x257C`).
+
+## 32. HUD and menu frame counter (static + in-game log, 2026-12-15)
+
+Reported from a Steam Deck at 30 fps: combat results stay on screen twice as long and some HUD animations
+run at the wrong speed.
+- `0x00ca8620(int* count, int limit)` increments `*count` and returns 1 (resetting it) once it passes the limit.
+  About 53 callers, all in HUD and menu code. It counts calls, so it runs at the frame rate.
+- Combat results chain: `0xd38d02` (limit 9), `0xd38e9c` (60), `0xd38ed8` (30), `0xd38f98` (12), `0xd3900e` (180).
+- Some callers test the count itself (`0xcef7dd` checks `== 0x23` and reads `[EDX]` after the call), so a step of 0 or 2
+  would repeat or skip a value; `0xd24125` keeps ST0 live across the call.
+- **Fix** (`src/framecounter.inl`, `[General] CounterFix=1`): the function is replaced by a thunk that keeps ECX/EDX and uses
+  no floating point. Only call sites in an allow-list (27, each seen in game with `LogCounters=1` and testing only the return
+  value) advance by the original ticks of the frame; all others count as in the game. `CounterSites=` adds sites for tests.
+  `MenuHoldCount` (section 19b) no longer calls the original.
+- The start-up logos do not use it: their update `0xa49b60` adds 1/60 s per frame (`0xa49bbe`, `0xa49bf3`, `0xa49c27`); those
+  three operands now point at the real frame time.
+- Not confirmed in game yet at 30 fps for the combat results and credits.
 
 ## Goals (player list, 2026-11-12/13)
 

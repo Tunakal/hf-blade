@@ -70,7 +70,7 @@
   "desc.hfr": "Active ou désactive tous les correctifs de fréquence d'images. En jeu, F9 permet de basculer entre le mod et les 60 fps d'origine.",
   "desc.vsync": "Supprime le déchirement d'image, mais la fréquence d'images ne peut pas dépasser le taux de rafraîchissement de votre écran. Prend effet au prochain démarrage du jeu.",
   "desc.qte": "À haute fréquence d'images, les QTE à marteler (ex. : le bouclier de Sundowner) exigeraient deux fois plus de pressions. Ce correctif maintient leur vitesse réelle.",
-  "desc.weaponsw": "En jeu, la croix directionnelle vers le bas passe à l'arme unique suivante (attaque lourde) que vous possédez, sans ouvrir le menu des armes. Expérimental : changer juste après une attaque d'arme de boss (par exemple avec L'Etranger) peut faire planter le jeu.",
+  "desc.weaponsw": "En jeu, la croix directionnelle vers le bas passe à l'arme unique suivante (attaque lourde) que vous possédez, sans ouvrir le menu des armes. Expérimental, testé sur un seul PC : le jeu se fige un instant pendant le chargement de la nouvelle arme.",
   "desc.blade": "Maintient le ralenti du Blade Mode et ses animations synchronisées à vitesse réelle à haute fréquence d'images.",
   "desc.qte_ease": "Vitesse à laquelle une jauge de QTE se vide à haut fps, par rapport à l'original. 100 % = identique à 60 fps, plus bas = plus facile.",
   "desc.pieces": "Les morceaux de vos dernières découpes restent au sol au lieu d'exploser et de disparaître. Les plus anciens sont supprimés comme d'habitude.",

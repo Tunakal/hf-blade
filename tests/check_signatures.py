@@ -90,7 +90,8 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "PhysStepCall": (0xA54767, bytes.fromhex("E804CAEDFF")),
          "SleepBodyA": (0x11E8A1F, bytes.fromhex("0FB6460940884609A8037513")), "SleepBodyB": (0x11E9389, bytes.fromhex("0FB6460940884609A8030F85")),
          "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
-         "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000"))}
+         "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000")),
+         "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00"))}
 # Fullscreen present parameters: opcode, relocated operand, immediate
 FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIntervalInit", 0xF982D2, "C705", 0x1F2061C, "01000000"),
               ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""),

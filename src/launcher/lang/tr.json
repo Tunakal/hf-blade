@@ -70,7 +70,7 @@
   "desc.hfr": "Tüm kare hızı yamalarını açar veya kapatır. Oyun içinde F9, mod ile orijinal 60 fps arasında geçiş yapar.",
   "desc.vsync": "Ekran yırtılmasını önler ancak kare hızı ekranının yenileme hızını aşamaz. Oyunun bir sonraki başlatılışında geçerli olur.",
   "desc.qte": "Yüksek kare hızlarında hızlı basmalı QTE sahneleri (ör. Sundowner'ın kalkanı) iki kat fazla basma gerektirir. Bu ayar onları gerçek zamanlı hızda tutar.",
-  "desc.weaponsw": "Oyun içinde D-pad aşağı tuşu, silah menüsünü açmadan sahip olduğun bir sonraki özel (ağır saldırı) silaha geçer. Deneysel: bir boss silahı saldırısından hemen sonra (örneğin L'Etranger ile) değiştirmek oyunu çökertebilir.",
+  "desc.weaponsw": "Oyun içinde D-pad aşağı tuşu, silah menüsünü açmadan sahip olduğun bir sonraki özel (ağır saldırı) silaha geçer. Deneysel, tek bir bilgisayarda denendi: yeni silah yüklenirken oyun bir an durur.",
   "desc.blade": "Yüksek kare hızlarında Blade Mode ağır çekimini ve eşzamanlı animasyonlarını gerçek zamanlı hızda tutar.",
   "desc.qte_ease": "Hızlı basma göstergesinin yüksek fps değerlerinde orijinale kıyasla ne kadar hızlı boşalacağı. %100 = 60 fps ile aynı, daha düşük = daha kolay.",
   "desc.pieces": "Son kesimlerinden kalan parçalar patlayıp kaybolmak yerine yerde kalır. Daha eskiler her zamanki gibi temizlenir.",

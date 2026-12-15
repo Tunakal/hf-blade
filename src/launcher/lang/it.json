@@ -70,7 +70,7 @@
   "desc.hfr": "Attiva o disattiva tutte le patch per il frame rate. In gioco, F9 alterna tra la mod e i 60 fps originali.",
   "desc.vsync": "Elimina lo screen tearing, ma il frame rate non può superare la frequenza di aggiornamento dello schermo. Ha effetto al prossimo avvio del gioco.",
   "desc.qte": "A frame rate elevati i QTE a pressione ripetuta (ad es. lo scudo di Sundowner) richiederebbero il doppio delle pressioni. Questa opzione li mantiene a velocità reale.",
-  "desc.weaponsw": "In gioco, D-pad giù passa all'arma unica (attacco pesante) successiva in tuo possesso, senza aprire il menu armi. Sperimentale: cambiare arma subito dopo un attacco con l'arma di un boss (ad esempio con L'Etranger) può causare un crash del gioco.",
+  "desc.weaponsw": "In gioco, D-pad giù passa all'arma unica (attacco pesante) successiva in tuo possesso, senza aprire il menu armi. Sperimentale, provato su un solo PC: il gioco si ferma per un attimo mentre carica la nuova arma.",
   "desc.blade": "Mantiene il rallentatore della Blade Mode e le animazioni sincronizzate a velocità reale anche a frame rate elevati.",
   "desc.qte_ease": "Velocità con cui si svuota la barra dei QTE a pressione ripetuta ad alti fps, rispetto all'originale. 100% = uguale a 60 fps, più basso = più facile.",
   "desc.pieces": "I pezzi degli ultimi tagli restano a terra invece di esplodere e svanire. Quelli più vecchi vengono rimossi come di consueto.",

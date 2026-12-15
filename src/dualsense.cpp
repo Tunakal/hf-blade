@@ -19,7 +19,8 @@ const int kCommon = 47;                         // the part USB and Bluetooth ou
 Config            g_cfg;
 SRWLOCK           g_lock = SRWLOCK_INIT;        // guards everything in this block
 State             g_state = {};
-bool              g_connected = false, g_bt = false, g_active = false;
+volatile bool     g_connected = false, g_bt = false;   // also read without the lock (audio thread, Connected)
+bool              g_active = false;
 ULONGLONG         g_activeAt = 0;               // the game must keep saying so: it stops while its window is not in front
 Trigger           g_left = {}, g_right = {};
 uint8_t           g_heavy = 0, g_light = 0;
@@ -252,7 +253,11 @@ DWORD WINAPI PadThread(LPVOID)
             { Guard guard; g_bt = bt; }
             RunPad(bt, inLen);
             HANDLE h;
-            { Guard guard; g_connected = false; g_state = {}; h = g_dev; g_dev = INVALID_HANDLE_VALUE; }
+            {   // a pad that comes back starts quiet: the game may have stopped its rumble while it was gone
+                Guard guard;
+                g_connected = false; g_state = {}; h = g_dev; g_dev = INVALID_HANDLE_VALUE;
+                g_heavy = g_light = 0; g_left = g_right = TriggerOff();
+            }
             CloseHandle(h);
             Log("DualSense: disconnected.");
         }
@@ -265,7 +270,7 @@ DWORD WINAPI PadThread(LPVOID)
 struct Note { Voice v; float amp, end, len, pan; };
 Note          g_ring[64];
 volatile LONG g_ringHead = 0;                   // written under g_lock
-LONG          g_ringTail = 0;                   // audio thread
+volatile LONG g_ringTail = 0;                   // audio thread; Play reads it
 
 struct Playing { Note n; float t, phase, phase2, lp; bool on; };
 Playing  g_voices[12];

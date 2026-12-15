@@ -1955,9 +1955,13 @@ static void ReadLastRunLog()
     const std::string run = buf.substr(head);
     {   // the last word on the DualSense: used directly, or taken by Steam Input
         const size_t usb = run.rfind("DualSense: connected over USB"), bt = run.rfind("DualSense: connected over Bluetooth"), steam = run.rfind("a DualSense through Steam Input");
+        const size_t inUse = run.rfind("DualSense: in use directly"), notUsed = run.rfind("DualSense: not used directly"), stopped = run.rfind("DualSense: no longer in use directly");
         const auto at = [](size_t p) { return p == std::string::npos ? -1LL : (long long)p; };
-        if (at(steam) > at(usb) && at(steam) > at(bt)) g_dsRun = L_DS_STEAM;
-        else if (at(usb) > at(bt)) g_dsRun = L_DS_USB;
+        const long long off = at(notUsed) > at(stopped) ? at(notUsed) : at(stopped);
+        if (at(inUse) >= 0 && at(inUse) > off) g_dsRun = at(usb) > at(bt) ? L_DS_USB : L_DS_BT;   // 0.3.3 and later
+        else if (at(steam) >= 0 && at(steam) >= off) g_dsRun = L_DS_STEAM;
+        else if (off >= 0) g_dsRun = L_DS_NONE;            // an Xbox pad or another controller had slot 0
+        else if (at(usb) > at(bt)) g_dsRun = L_DS_USB;     // older logs
         else if (at(bt) >= 0) g_dsRun = L_DS_BT;
     }
     int failed = 0;

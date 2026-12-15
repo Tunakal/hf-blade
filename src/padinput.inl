@@ -62,6 +62,8 @@ static DWORD PadRealState(DWORD slot, void* out)
     return r;
 }
 
+static DWORD WINAPI PadPollOnly(DWORD slot, void* out) { return PadRealState(slot, out); }   // DualSense=0
+
 static DWORD WINAPI PadGetState(DWORD slot, void* out)
 {
     const DWORD r = PadRealState(slot, out);
@@ -233,8 +235,21 @@ static void PadInputTick()   // main thread, once per frame
 {
     if (!g_pad.enabled) return;
     const bool fg = GameForeground();
-    ds::SetActive(fg && PadNativeActive());
-    if (!PadNativeActive()) { g_pad.wall = g_pad.blade = false; return; }
+    static bool wasNative = false;
+    const bool native = PadNativeActive();
+    if (native != wasNative) {   // the launcher reads these lines; on the way out nothing may keep rumbling
+        wasNative = native;
+        if (native) Log("DualSense: in use directly.");
+        else {
+            Log("DualSense: no longer in use directly.");
+            ds::SetRumble(0, 0);
+            ds::SetTriggers(ds::TriggerOff(), ds::TriggerOff());
+            g_padFrame = {};
+            g_pad.l2Down = false;
+        }
+    }
+    ds::SetActive(fg && native);
+    if (!native) { g_pad.wall = g_pad.blade = false; return; }
 
     bool playing = false, fuelOk = false;
     float best = 0, total = 0;
@@ -281,7 +296,6 @@ static void InstallPadInput(const char* ini)
         Log("Signature mismatch at PadPoll. Rumble length is not corrected.");
     else if (g_pad.rumbleFix) { WriteCall(VA_PAD_POLL_CALL, &PadPollHook, 5); Log("Rumble: lasts as long as at 60 fps."); }
 
-    if (!GetPrivateProfileIntA("Controller", "DualSense", cfg::kDualSense, ini)) return;
     static const struct { uintptr_t thunk, slot; } kThunks[] = { { VA_XI_THUNK_CAPS, VA_XI_CAPS }, { VA_XI_THUNK_GET, VA_XI_GET }, { VA_XI_THUNK_SET, VA_XI_SET } };
     for (const auto& t : kThunks) {
         const uint8_t* p = At<uint8_t>(t.thunk);
@@ -289,6 +303,15 @@ static void InstallPadInput(const char* ini)
             Log("Signature mismatch at the XInput imports. No native DualSense support.");
             return;
         }
+    }
+    g_pad.slowPoll = GetPrivateProfileIntA("Controller", "PollEmptySlots", 0, ini) == 0;   // 1 = every frame, as in the game
+    if (!GetPrivateProfileIntA("Controller", "DualSense", cfg::kDualSense, ini)) {
+        if (g_pad.slowPoll) {   // empty slots are still asked only once a second
+            g_xiGet = *At<XInputGetStateFn>(VA_XI_GET);
+            const void* get = reinterpret_cast<void*>(&PadPollOnly);
+            WriteBytes(VA_XI_GET, &get, 4);
+        }
+        return;
     }
     const bool rumbleOk = Matches("Rumble", VA_RUMBLE, kRumbleOrig, sizeof kRumbleOrig) && Matches("RumbleRamp", VA_RUMBLE_RAMP, kRumbleOrig, sizeof kRumbleOrig);
     g_xiCaps = *At<XInputGetCapsFn>(VA_XI_CAPS);
@@ -298,7 +321,6 @@ static void InstallPadInput(const char* ini)
     WriteBytes(VA_XI_CAPS, &caps, 4);
     WriteBytes(VA_XI_GET, &get, 4);
     WriteBytes(VA_XI_SET, &set, 4);
-    g_pad.slowPoll = GetPrivateProfileIntA("Controller", "PollEmptySlots", 0, ini) == 0;   // 1 = every frame, as in the game
     g_xinputGet = &PadGetState;              // photo mode and the weapon switch read the same pad
     if (rumbleOk) { WriteJmp(VA_RUMBLE, &RumbleHook, 5); WriteJmp(VA_RUMBLE_RAMP, &RumbleRampHook, 5); }
 

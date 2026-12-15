@@ -11,7 +11,7 @@ remaster-like experience:
 - 16:10, wide and ultrawide with an aspect-correct FOV, and optional supersampling;
 - persistent cut debris and enemy bodies;
 - a photo mode: freeze, free camera with mouse look, frame step and slow motion, an on-screen menu;
-- an experimental quick boss-weapon switch on the D-pad (off by default);
+- an experimental quick boss-weapon switch on the D-pad (off by default; the game stands still for a moment while the weapon loads);
 - native DualSense support: adaptive triggers, haptics (USB) and PlayStation button icons;
 - optional cheats (infinite health, fuel cells and repair items), switchable while you play;
 - a settings launcher in 11 languages, with a Raiden (blue) or Jetstream Sam (red) theme.
@@ -86,7 +86,8 @@ The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
    is replaced with a precise one. Fullscreen uses the screen's own refresh rate.
    The automatic brightness no longer makes the game wait for the graphics card (a large gain with dgVoodoo).
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
-   slow-downs and hit-stop, jumps, the camera turn speed, menu auto-repeat and turning models in menus.
+   slow-downs and hit-stop, jumps, the camera turn speed, stick moves such as forward, forward + attack,
+   menu auto-repeat and turning models in menus.
 3. **Wide screens.** The "1920x1080" option is rendered at your screen's size with an aspect-correct
    FOV. The HUD keeps its 16:9 proportions, and camera shake can be reduced.
 4. **Debris and bodies** of your last cuts and kills stay on the ground (GEKKOs still explode).
@@ -100,7 +101,6 @@ never modified. Addresses and evidence: [docs/RESEARCH.md](docs/RESEARCH.md).
 
 - Some antivirus products flag the `dinput8.dll` proxy as a false positive. Add an exclusion for the
   game folder, or build it yourself.
-- The quick weapon switch (off by default) can crash the game right after a boss-weapon attack.
 - The DualSense features need Steam Input off for the game and no other controller in use. Over Bluetooth there is plain rumble
   instead of haptics. A DualShock 4 works only through Steam Input or DS4Windows.
 

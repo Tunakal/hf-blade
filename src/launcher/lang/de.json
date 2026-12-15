@@ -70,7 +70,7 @@
   "desc.hfr": "Schaltet alle Bildraten-Patches ein oder aus. Im Spiel wechselt F9 zwischen der Mod und den ursprünglichen 60 fps.",
   "desc.vsync": "Verhindert Tearing, begrenzt die Bildrate aber auf die Bildwiederholrate deines Monitors. Wird beim nächsten Spielstart wirksam.",
   "desc.qte": "Bei hohen Bildraten bräuchten Button-Mash-QTEs (z. B. der Schild von Sundowner) doppelt so viele Eingaben. Diese Option hält sie in Echtzeitgeschwindigkeit.",
-  "desc.weaponsw": "Im Spiel wechselt D-Pad unten zur nächsten Spezialwaffe (schwerer Angriff) in deinem Besitz, ohne das Waffenmenü zu öffnen. Experimentell: Ein Wechsel direkt nach einem Angriff mit einer Bosswaffe (z. B. L'Etranger) kann das Spiel zum Absturz bringen.",
+  "desc.weaponsw": "Im Spiel wechselt D-Pad unten zur nächsten Spezialwaffe (schwerer Angriff) in deinem Besitz, ohne das Waffenmenü zu öffnen. Experimentell, auf einem PC getestet: Das Spiel steht kurz still, während die neue Waffe lädt.",
   "desc.blade": "Hält die Zeitlupe und die synchronisierten Animationen im Blade Mode auch bei hohen Bildraten in Echtzeitgeschwindigkeit.",
   "desc.qte_ease": "Wie schnell sich eine QTE-Leiste bei hohen fps im Vergleich zum Original leert. 100% = wie bei 60 fps, niedriger = leichter.",
   "desc.pieces": "Abgetrennte Teile deiner letzten Schnitte bleiben am Boden liegen, statt zu explodieren und zu verschwinden. Ältere werden wie gewohnt entfernt.",

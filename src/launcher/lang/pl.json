@@ -70,7 +70,7 @@
   "desc.hfr": "Włącza lub wyłącza wszystkie poprawki klatkażu. W grze klawisz F9 przełącza między modem a oryginalnym limitem 60 fps.",
   "desc.vsync": "Zapobiega rozrywaniu obrazu, ale liczba klatek nie przekroczy częstotliwości odświeżania ekranu. Zacznie działać po ponownym uruchomieniu gry.",
   "desc.qte": "Przy wysokim klatkażu QTE z szybkim wciskaniem przycisku (np. tarcza bossa Sundowner) wymagałyby dwukrotnie więcej wciśnięć. Ta opcja utrzymuje ich prawidłowe tempo.",
-  "desc.weaponsw": "W grze krzyżak w dół przełącza broń unikalną (ciężki atak) na kolejną posiadaną bez otwierania menu broni. Eksperymentalne: przełączenie tuż po ataku bronią bossa (np. L'Etranger) może zawiesić grę.",
+  "desc.weaponsw": "W grze krzyżak w dół przełącza broń unikalną (ciężki atak) na kolejną posiadaną bez otwierania menu broni. Eksperymentalne, przetestowane na jednym PC: gra na chwilę się zatrzymuje, gdy wczytuje nową broń.",
   "desc.blade": "Utrzymuje spowolnienie w Blade Mode i zsynchronizowane z nim animacje w prawidłowym tempie przy wysokim klatkażu.",
   "desc.qte_ease": "Jak szybko spada pasek szybkiego wciskania przy wysokim fps w porównaniu z oryginałem. 100% = tak jak przy 60 fps, mniej = łatwiej.",
   "desc.pieces": "Fragmenty po ostatnich cięciach zostają na ziemi zamiast eksplodować i znikać. Starsze są usuwane jak zwykle.",

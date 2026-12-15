@@ -70,7 +70,7 @@
   "desc.hfr": "Ativa ou desativa todos os patches de taxa de quadros. No jogo, F9 alterna entre o mod e os 60 fps originais.",
   "desc.vsync": "Evita cortes na imagem, mas a taxa de quadros não passa da taxa de atualização da tela. Entra em vigor na próxima vez que o jogo iniciar.",
   "desc.qte": "Em taxas de quadros altas, QTEs de apertar rápido (ex.: o escudo de Sundowner) exigiriam o dobro de toques. Isso os mantém na velocidade real.",
-  "desc.weaponsw": "No jogo, D-pad para baixo troca a arma exclusiva (ataque pesado) para a próxima que você possui, sem abrir o menu de armas. Experimental: trocar logo após um ataque de arma de chefe (como com a L'Etranger) pode fechar o jogo.",
+  "desc.weaponsw": "No jogo, D-pad para baixo troca a arma exclusiva (ataque pesado) para a próxima que você possui, sem abrir o menu de armas. Experimental, testado em um único PC: o jogo para por um instante enquanto a nova arma carrega.",
   "desc.blade": "Mantém a câmera lenta do Blade Mode e suas animações sincronizadas na velocidade real em taxas de quadros altas.",
   "desc.qte_ease": "A velocidade com que a barra de QTE esvazia em fps altos, comparada ao original. 100% = igual a 60 fps, menor = mais fácil.",
   "desc.pieces": "Pedaços dos seus últimos cortes ficam no chão em vez de explodir e sumir. Os mais antigos são removidos normalmente.",

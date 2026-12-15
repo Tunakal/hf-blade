@@ -1,5 +1,8 @@
 // Quick unique-weapon switch: one button cycles Raiden's unique (heavy attack) weapon through the ones
 // he owns, using the same two steps as the game's weapon menu. See docs/RESEARCH.md section 19.
+// Like the menu, which runs while the game is paused, the world stands still from the request to the attach (Freeze),
+// and the idle starts again afterwards (IdleReset): without these a swap right after a boss-weapon attack read the
+// old weapon's freed motion data (crash), or sank Raiden into the floor.
 // Included from dllmain.cpp after photomode.inl (uses g_xinputGet, g_sndPost, GameForeground, KeyDown).
 
 static const uintptr_t VA_WS_PLAYER     = 0x01DC14C8;   // player object pointer
@@ -15,7 +18,13 @@ static const uintptr_t VA_WS_TABLE      = 0x016566A4;   // 3 x {item id, menu va
 static const uintptr_t VA_WS_OWNED      = 0x009C4900;   // owned(item id), ret 4, ecx unused
 static const uintptr_t VA_WS_DETACH     = 0x00B7D0E0;   // player->(), before a request
 static const uintptr_t VA_WS_REQUEST    = 0x00B7F5E0;   // player->(kind)
-static const uintptr_t VA_WS_BUSY       = 0x00B7D0C0;   // player->() != 0 while it cannot attach
+static const uintptr_t VA_WS_BUSY       = 0x00B7D0C0;   // player->(): the boss weapon object at [player+0xFF8], or 0. Not a busy check:
+                                                        // after VA_WS_DETACH it is 0 at once (RESEARCH 19, 2026-12-15)
+// SetAction(action, step, a, b) for any game object: keeps the previous action at +0x628..+0x634, writes +0x618..+0x624.
+// 3934 callers; Raiden's code returns to idle with (0, 0, 0, 0). See RESEARCH 19 (2026-12-15).
+static const uintptr_t VA_WS_SET_ACTION = 0x00A8CAF0;
+static const uint8_t kWsSetActionOrig[] = { 0x8B, 0x81, 0x18, 0x06, 0x00, 0x00, 0x8B, 0x91, 0x1C, 0x06, 0x00, 0x00, 0x89, 0x81, 0x28, 0x06 };
+typedef void (__fastcall* WsSetActionFn)(void* self, void* edx, int action, int step, int a, int b);
 static const uintptr_t VA_WS_ATTACH_VT  = 0x3D8;        // player vtable slot that attaches the loaded weapon
 static const uintptr_t VA_WS_MENU_REQ   = 0x00992CCE;   // menu: MOV [0x1BE9FD8],EAX (signature only)
 // Persistent "equipped boss weapon" record. The menu's commit writes it (0x9B31A1: MOV [0x1B7588C],2/3/4)
@@ -48,7 +57,60 @@ static struct {
     int   settleMs = 750;
     ULONGLONG pendingSince = 0;
     int   fromKind = 0, toKind = 0;
+    // Diagnostics ([WeaponSwitch] Debug=1, Freeze=1), see RESEARCH 19 (2026-12-15)
+    bool  debug = false, freeze = false, frozen = false;
+    bool  idleReset = false;    // after the attach, start the idle again (it may still be the old weapon's idle motion)
+    uint32_t savedWorldBit = 0;
+    uint32_t requestFrame = 0, attachFrame = 0;
+    int   watchFrames = 0;      // after the attach: log the player's action for a while
 } g_ws;
+
+// One line with the slot, the weapon object and the player's state (Debug=1).
+static void WsTrace(const char* what)
+{
+    if (!g_ws.debug) return;
+    const uint8_t* pl = static_cast<const uint8_t*>(*At<void*>(VA_WS_PLAYER));
+    int action = -1, attack = -1, stowed = -1;
+    void* weapon = nullptr;
+    if (pl) {
+        action = *reinterpret_cast<const int*>(pl + 0x618);
+        attack = *reinterpret_cast<const int*>(pl + 0x11A4);
+        stowed = *reinterpret_cast<const int*>(pl + 0x2658);
+        weapon = reinterpret_cast<void*(__fastcall*)(const void*, void*)>(VA_WS_BUSY + g_delta)(pl, nullptr);
+    }
+    Log("ws %s: frame %u (+%u) eq %d req %08X load %u weapon %p action %d.%d attack %d stowed %d world %s", what, g_frameNo,
+        g_frameNo - g_ws.requestFrame, *At<int>(VA_WS_EQUIPPED), *At<uint32_t>(VA_WS_REQUESTED), *At<uint32_t>(VA_WS_LOADING),
+        weapon, action, pl ? *reinterpret_cast<const int*>(pl + 0x61C) : -1, attack, stowed, (*At<uint32_t>(VA_WORLD_FLAGS) & 0x80000000u) ? "stopped" : "running");
+}
+
+static void WsFreeze(bool on)   // Freeze=1: the world stands still from the request to the attach, as in the game's menu
+{
+    if (!g_ws.freeze || on == g_ws.frozen) return;
+    uint32_t* flags = At<uint32_t>(VA_WORLD_FLAGS);
+    if (on) { g_ws.savedWorldBit = *flags & 0x80000000u; *flags |= 0x80000000u; }
+    else *flags = (*flags & ~0x80000000u) | g_ws.savedWorldBit;
+    g_ws.frozen = on;
+    WsTrace(on ? "world stopped" : "world resumed");
+}
+
+// Debug=1: when the motion code faults at 0x00E23924, write down what it read. The crash itself still happens.
+static const uintptr_t VA_WS_MOTION_READ = 0x00E23924;   // MOVSX ECX, WORD PTR [EAX]; EAX = table + index * 12
+static LONG CALLBACK WsCrashProbe(EXCEPTION_POINTERS* e)
+{
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
+        reinterpret_cast<uintptr_t>(e->ExceptionRecord->ExceptionAddress) != VA_WS_MOTION_READ + g_delta) return EXCEPTION_CONTINUE_SEARCH;
+    const CONTEXT* c = e->ContextRecord;
+    const uintptr_t entry = c->Eax, table = c->Eax - c->Edx * 12;
+    MEMORY_BASIC_INFORMATION a = {}, b = {};
+    VirtualQuery(reinterpret_cast<void*>(entry), &a, sizeof a);
+    VirtualQuery(reinterpret_cast<void*>(table), &b, sizeof b);
+    Log("ws crash probe: motion table read at %08X (table %08X, index %u, frame %d): entry state %lX protect %lX, table state %lX protect %lX base %p size %lX",
+        (unsigned)entry, (unsigned)table, (unsigned)c->Edx, (int)c->Esi, a.State, a.Protect, b.State, b.Protect, b.AllocationBase, (unsigned long)b.RegionSize);
+    Log("ws crash probe: switch %d -> %d, pending %d, requested at frame %u, attached at frame %u, now %u",
+        g_ws.fromKind, g_ws.toKind, g_ws.pending, g_ws.requestFrame, g_ws.attachFrame, g_frameNo);
+    WsTrace("at the crash");
+    return EXCEPTION_CONTINUE_SEARCH;
+}
 
 static void* WsPlayer() { return *At<void*>(VA_WS_PLAYER); }
 
@@ -100,17 +162,28 @@ static void WsRequestNext()
     g_ws.pendingSince = GetTickCount64();
     g_ws.fromKind = cur;
     g_ws.toKind = next;
+    g_ws.requestFrame = g_frameNo;
     if (g_sndPost) g_sndPost("core_se_sys_custom_item_equip", 0);
     Log("Weapon switch: boss weapon %d -> %d requested (%d owned).", cur, next, n);
+    WsTrace("requested");
+    WsFreeze(true);
 }
 
 static void WsFinish()
 {
     void* pl = WsPlayer();
-    if (!pl) { g_ws.pending = false; return; }
-    if (GetTickCount64() - g_ws.pendingSince > 5000) {
-        Log("Weapon switch: weapon %d did not finish loading; giving up.", g_ws.toKind);
+    if (!pl) { g_ws.pending = false; WsFreeze(false); return; }
+    if (g_ws.frozen) *At<uint32_t>(VA_WORLD_FLAGS) |= 0x80000000u;   // a scene change may rewrite the flags
+    if (g_ws.debug) {   // every change of the slot while it loads
+        static uint32_t lastLoad = 0xFFFFFFFF; static int lastEq = -1;
+        const uint32_t load = *At<uint32_t>(VA_WS_LOADING); const int eq = *At<int>(VA_WS_EQUIPPED);
+        if (load != lastLoad || eq != lastEq) { lastLoad = load; lastEq = eq; WsTrace("loading"); }
+    }
+    if (GetTickCount64() - g_ws.pendingSince > (g_ws.frozen ? 3000u : 5000u)) {
+        Log("Weapon switch: weapon %d did not finish loading%s; giving up.", g_ws.toKind, g_ws.frozen ? " while the world was stopped" : "");
+        WsTrace("gave up");
         g_ws.pending = false;
+        WsFreeze(false);
         return;
     }
     if (*At<uint32_t>(VA_WS_LOADING) != 0) return;
@@ -119,7 +192,21 @@ static void WsFinish()
     void** vt = *reinterpret_cast<void***>(pl);
     reinterpret_cast<WsVoidFn>(vt[VA_WS_ATTACH_VT / 4])(pl, nullptr);
     g_ws.pending = false;
+    g_ws.attachFrame = g_frameNo;
+    g_ws.watchFrames = 600;
     Log("Weapon switch: weapon %d attached.", g_ws.toKind);
+    WsTrace("attached");
+    // Standing still, Raiden may still play the old weapon's idle; with its data gone he sank into the floor until he moved.
+    // Starting the idle again picks the new weapon's motion, as moving does.
+    if (g_ws.idleReset) {
+        uint8_t* p = static_cast<uint8_t*>(pl);
+        const int action = *reinterpret_cast<const int*>(p + 0x618), step = *reinterpret_cast<const int*>(p + 0x61C);
+        if (action == 0) {
+            reinterpret_cast<WsSetActionFn>(VA_WS_SET_ACTION + g_delta)(pl, nullptr, 0, 0, 0, 0);
+            if (g_ws.debug) Log("ws idle restarted (step was %d).", step);
+        }
+    }
+    WsFreeze(false);
 }
 
 // Main thread, once per frame (LimiterHook).
@@ -148,6 +235,13 @@ static void WeaponSwitchTick()
     const ULONGLONG now = GetTickCount64();
     if (attackHeld) lastAttack = now;
 
+    if (g_ws.debug && g_ws.watchFrames > 0) {   // after the attach: each change of the player's action
+        --g_ws.watchFrames;
+        static int lastAction = -2;
+        const uint8_t* pl = static_cast<const uint8_t*>(WsPlayer());
+        const int action = pl ? *reinterpret_cast<const int*>(pl + 0x618) : -1;
+        if (action != lastAction) { lastAction = action; WsTrace("after"); }
+    }
     if (g_ws.pending) { WsFinish(); return; }
     if (pressed) {
         if (!g_ws.queued) Log("Weapon switch: queued until attacks are idle.");
@@ -164,6 +258,11 @@ static void WeaponSwitchTick()
     }
     if (!g_ws.queued) return;
     if (now - g_ws.queuedAt > 10000) { g_ws.queued = false; Log("Weapon switch: dropped, no idle moment within 10 s."); return; }
+    if (g_ws.debug) {   // why it is still waiting, once per change
+        static int lastWhy = -1;
+        const int why = attackHeld ? 1 : now - lastAttack < (ULONGLONG)g_ws.quietMs ? 2 : now - lastBusy < (ULONGLONG)g_ws.settleMs ? 3 : 0;
+        if (why != lastWhy) { lastWhy = why; WsTrace(why == 1 ? "queued: attack held" : why == 2 ? "queued: quiet time" : why == 3 ? "queued: settling" : "queued: ready"); }
+    }
     if (attackHeld || now - lastAttack < (ULONGLONG)g_ws.quietMs || now - lastBusy < (ULONGLONG)g_ws.settleMs) return;
     if (!WsGameplay()) return;
     g_ws.queued = false;
@@ -190,5 +289,14 @@ static void InstallWeaponSwitch(const char* ini)
           *reinterpret_cast<const uint32_t*>(sv + 6) == 2;
     if (!ok) { Log("Weapon switch: signatures do not match. Not enabled."); return; }
     g_ws.enabled = true;
-    Log("Weapon switch: ready (pad mask 0x%04X, key 0x%02X).", g_ws.padButton, g_ws.key);
+    g_ws.debug = GetPrivateProfileIntA("WeaponSwitch", "Debug", 0, ini) != 0;
+    g_ws.freeze = GetPrivateProfileIntA("WeaponSwitch", "Freeze", 1, ini) != 0;   // 0 only for tests: it crashed after boss-weapon attacks
+    g_ws.idleReset = GetPrivateProfileIntA("WeaponSwitch", "IdleReset", 1, ini) != 0 &&
+                     Matches("WsSetAction", VA_WS_SET_ACTION, kWsSetActionOrig, sizeof kWsSetActionOrig);
+    if (g_ws.debug) {
+        const uint8_t* m = At<uint8_t>(VA_WS_MOTION_READ);   // MOVSX ECX, WORD PTR [EAX]
+        if (m[0] == 0x0F && m[1] == 0xBF && m[2] == 0x08) AddVectoredExceptionHandler(1, WsCrashProbe);
+        else Log("Weapon switch: crash probe not installed (bytes differ).");
+    }
+    Log("Weapon switch: ready (pad mask 0x%04X, key 0x%02X%s%s).", g_ws.padButton, g_ws.key, g_ws.debug ? ", debug log" : "", g_ws.freeze ? ", world stopped while loading" : "");
 }

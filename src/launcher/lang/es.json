@@ -70,7 +70,7 @@
   "desc.hfr": "Activa o desactiva todos los parches de tasa de fotogramas. En partida, F9 alterna entre el mod y los 60 fps originales.",
   "desc.vsync": "Evita el corte de imagen (tearing), pero la tasa de fotogramas no superará la frecuencia de tu pantalla. Se aplica al volver a iniciar el juego.",
   "desc.qte": "Con altas tasas de fotogramas, los QTE de pulsación rápida (como el escudo de Sundowner) exigirían el doble de pulsaciones. Esto los mantiene a velocidad real.",
-  "desc.weaponsw": "En partida, pulsar abajo en la cruceta cambia el arma única (ataque fuerte) por la siguiente que tengas, sin abrir el menú de armas. Experimental: cambiar justo tras un ataque de arma de jefe (por ejemplo con L'Etranger) puede cerrar el juego.",
+  "desc.weaponsw": "En partida, pulsar abajo en la cruceta cambia el arma única (ataque fuerte) por la siguiente que tengas, sin abrir el menú de armas. Experimental, probado en un solo PC: el juego se detiene un instante mientras carga la nueva arma.",
   "desc.blade": "Mantiene la cámara lenta de Blade Mode y sus animaciones sincronizadas a velocidad real con altas tasas de fotogramas.",
   "desc.qte_ease": "Qué tan rápido se vacía la barra de pulsación con altos fps frente al original. 100% = igual que a 60 fps; menos = más fácil.",
   "desc.pieces": "Las piezas de tus últimos cortes permanecen en el suelo en lugar de explotar y desaparecer. Las más antiguas se limpian como de costumbre.",

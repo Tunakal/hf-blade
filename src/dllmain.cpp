@@ -211,9 +211,10 @@ extern "C" __declspec(naked) void CamYawHook()
 
 // Called once per frame. The game computes the multiplier at the start of the next frame;
 // using the latest value is accurate to within one frame.
+static void UpdateCounterStep(float mult);   // framecounter.inl
 static void UpdateFrameScalars()
 {
-    static double acc = 0.0, accDecay = 0.0;
+    static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
     const float mult = *reinterpret_cast<float*>(0x01BE942C + g_delta);
     const float ease = g_hfrOn ? g_qteEase : 1.0f;
     g_easeNow = ease;
@@ -232,7 +233,15 @@ static void UpdateFrameScalars()
     const int decayTicks = int(accDecay);
     accDecay -= decayTicks;
     g_ticksDecay = decayTicks;
-    g_ticksSlow = scale ? ticks : 1;
+    // Slow-motion counters: whole 60 Hz ticks of the multiplier, but never more per frame than the game's own one (or two
+    // below 60 fps). Its own sum: with the fps around 60 the multiplier crosses 1.0 often, and taking 1 on those frames
+    // while the shared sum also counted them lost every other tick (timers ran up to twice as long).
+    if (g_hfrOn && mult > 0.0f) {
+        accSlow += mult < g_multCap ? mult : (g_multCap > 1.5f ? 2.0f : 1.0f);
+        g_ticksSlow = int(accSlow);
+        accSlow -= g_ticksSlow;
+    } else { g_ticksSlow = 1; accSlow = 0.0; }
+    UpdateCounterStep(mult);
 }
 
 extern "C" {
@@ -521,6 +530,7 @@ static void InstallDisplay(const char* ini)
     const int legacyH = GetPrivateProfileIntA("Display", "Height1920", 0, ini);
     int height = GetPrivateProfileIntA("Display", "Height", legacyH, ini);
     int width = GetPrivateProfileIntA("Display", "Width", 1920, ini);
+    if (width <= 0) width = 1920;   // the shipped ini has Width=0 next to Height=-1; a Height set by hand means 1920 wide
     if (height < 0) {   // auto: render the "1920x1080" option at the primary screen's resolution
         DEVMODEA dm = {};
         dm.dmSize = sizeof dm;
@@ -660,8 +670,10 @@ extern "C" __declspec(naked) void ClampHook()
 // New:      the real frame time [ESI+0x8C] in 30 fps frames instead of the constant, so these scenes keep
 //           their speed at any rate, also when something outside the mod (SteamOS, a driver) limits it.
 // ---------------------------------------------------------------------------
+extern "C" volatile int32_t g_fixedPathUsed;   // framecounter.inl: this frame used the fixed (30 Hz) path
 extern "C" float __cdecl FixedStep(float frameMs)
 {
+    g_fixedPathUsed = 1;
     if (!g_hfrOn) return 1.0f;
     const float step = frameMs * 0.03f;              // 33.3 ms = 1.0
     const float least = 30.0f / float(cfg::kMaxFps); // never 0: the game divides by the multiplier
@@ -724,6 +736,7 @@ static int   g_paceFps = 0;     // the rate it waited for
 static int   g_statScene = 0;   // 0 = play, 1 = slow motion, 2 = QTE
 static int   StatScene();       // below, after the code it asks
 static int   KeptPieces();
+static void  LogCounterSites();  // framecounter.inl
 static void  LogLumaStats();
 
 static void FrameTimeSample(int64_t now)   // just before Present
@@ -865,7 +878,7 @@ static bool PadNativeActive();
 // Title screen ("press start"): its alpha movie (movie_ui/Title_Alpha.usm, Raiden's eye glow) only plays
 // correctly at the original frame rate. cTitleStart's update (vtable slot 5) marks the frame unless its
 // state [+0x38] is 5 (main menu; 3 = "press start", 4/6 = fades); while marked, the limiter runs at
-// TitleFPS (default 30, as in the original game).
+// TitleFPS (0 = off by default; 30 = as in the original game).
 static const uintptr_t VA_TITLE_START_UPDATE_SLOT = 0x01656CA0;   // cTitleStart vtable +0x14
 static const uintptr_t VA_TITLE_START_UPDATE      = 0x009A7220;
 extern "C" {
@@ -969,8 +982,8 @@ static const uint8_t kMenuHoldOrig[2][5] = { { 0xE8, 0xBF, 0x3C, 0x31, 0x00 }, {
 static int __cdecl MenuHoldCount(int* count, int limit)
 {
     if (!g_repeatTick) return 0;
-    typedef int(__cdecl* Fn)(int*, int);
-    return reinterpret_cast<Fn>(VA_MENU_COUNT + g_delta)(count, limit);
+    if (++*count > limit) { *count = 0; return 1; }   // the game's 0x00CA8620, done here: the frame counter hook must not count it again
+    return 0;
 }
 static void WriteCall(uintptr_t va, const void* target, size_t len);
 static void UpdateRepeatTick(bool mode30)
@@ -1059,6 +1072,7 @@ extern "C" void __cdecl LimiterHook()
         const int scene = StatScene();
         if (scene != g_statScene) { LogFrameTimes(); g_statScene = scene; }
     }
+    LogCounterSites();
     Pace(fps);
     g_paceFps = fps;
     Stats();
@@ -1232,6 +1246,10 @@ extern "C" __declspec(naked) void JumpImpulseHook()
         fld     dword ptr [esi + 0x910]
         fld     dword ptr [g_multCap]
         fld     dword ptr [eax]         // st0 = mult, st1 = cap, st2 = step
+        fldz
+        fcomip  st, st(1)               // 0 >= mult, or mult is NaN: keep the step as it is
+        jae     plain
+        jp      plain
         fcomi   st, st(1)
         jae     plain
         fstp    st(1)                   // st0 = mult, st1 = step
@@ -1289,7 +1307,7 @@ static void InstallJump(const char* ini)
 static void InstallQte(const char* ini)
 {
     if (!GetPrivateProfileIntA("Fixes", "QteFix", 1, ini)) { Log("QTE fix disabled (QteFix=0)."); return; }
-    int ease = GetPrivateProfileIntA("Fixes", "QteEase", 80, ini);
+    int ease = GetPrivateProfileIntA("Fixes", "QteEase", cfg::kQteEase, ini);
     if (ease < 10) ease = 10;
     if (ease > 100) ease = 100;
     g_qteEase = ease / 100.0f;
@@ -2411,6 +2429,8 @@ static void InstallCrashGuards()
 #include "widelayers.inl"
 #include "padinput.inl"
 #include "eyeadapt.inl"
+#include "framecounter.inl"
+#include "inputwindow.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2423,8 +2443,10 @@ static int StatScene()
 }
 static int KeptPieces()   // read without the lock: only a number for the log
 {
+    DebrisGuard guard;
     int n = 0;
-    for (int i = 0; i < g_evCount && i < int(_countof(g_events)); ++i) n += g_events[i].n;
+    for (int k = 0; k < g_evCount && k < int(_countof(g_events)); ++k)   // the ring: the newest event and the ones before it
+        n += g_events[(g_evNewest - k + int(_countof(g_events))) % int(_countof(g_events))].n;
     return n;
 }
 
@@ -2562,10 +2584,12 @@ static void Install()
     }
 
     InstallEyeAdapt(ini);
+    InstallFrameCounter(ini);
 
     // Depends on LimiterHook updating g_qteDecay / g_ticks60 every frame.
     InstallQte(ini);
     InstallSlowMo(ini);
+    InstallInputWindow(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);
