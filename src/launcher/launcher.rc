@@ -88,6 +88,7 @@ BEGIN
     CONTROL         "VSync in fullscreen", IDC_VSYNC, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Button-mash QTE fix", IDC_QTE, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Blade Mode fix", IDC_BLADE, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Skip start-up logos", IDC_SKIPLOGOS, "Button", BTN, 0, 0, 10, 10
     LTEXT           "QTE ease", IDC_L_EASE, 0, 0, 10, 10, LBL
     CONTROL         "", IDC_EASE, TRACKBAR_CLASS, TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 0, 0, 10, 10
     RTEXT           "60%", IDC_EASEVAL, 0, 0, 10, 10, SS_CENTERIMAGE

@@ -64,4 +64,5 @@
 #define IDC_L_HAPSTR   1084
 #define IDC_HAPSTR     1085
 #define IDC_DSINFO     1086   // what the last game start did with a DualSense
+#define IDC_SKIPLOGOS  1087   // [General] SkipLogos
 #define IDC_LANGBTN    1080   // top bar: globe + language code, opens the language menu

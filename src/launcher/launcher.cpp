@@ -216,6 +216,7 @@ static const Tip kTips[] = {
     { IDC_QTE, 0, L_DESC_QTE },
     { IDC_WEAPONSW, 0, L_DESC_WEAPONSW },
     { IDC_BLADE, 0, L_DESC_BLADE },
+    { IDC_SKIPLOGOS, 0, L_DESC_SKIPLOGOS },
     { IDC_EASE, IDC_L_EASE, L_DESC_QTE_EASE },
     { IDC_KEEPCUTS, IDC_L_PIECES, L_DESC_PIECES },
     { IDC_KEEPBODIES, IDC_L_BODIES, L_DESC_BODIES },
@@ -378,6 +379,7 @@ static void BuildLayout(HWND dlg)
     BeginCard(PG_GAME, T(L_CARD_FIXES));
     RowToggle(dlg, dc, IDC_QTE);
     RowToggle(dlg, dc, IDC_BLADE);
+    RowToggle(dlg, dc, IDC_SKIPLOGOS);
     RowStart();
     PlaceCtl(dlg, PG_GAME, IDC_L_EASE, IX(), g_cy, S(200), g_ctlH);
     PlaceCtl(dlg, PG_GAME, IDC_EASE, IX() + IW() - S(274), g_cy, S(230), g_ctlH);
@@ -1122,7 +1124,7 @@ static void ApplyWindowTheme(HWND dlg)
     DwmSetWindowAttribute(dlg, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
 }
 
-static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_DUALSENSE || id == IDC_TRIGGERS || id == IDC_HAPTICS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
+static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_SKIPLOGOS || id == IDC_VERTPLUS || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_DUALSENSE || id == IDC_TRIGGERS || id == IDC_HAPTICS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
 static bool IsCombo(int id) { for (int c : kComboIds) if (c == id) return true; return false; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
@@ -1573,6 +1575,7 @@ static void WriteDefaults()
     WriteInt(L"General", L"LogStats", cfg::kLogStats);
     WriteInt(L"General", L"LogInput", cfg::kLogInput);
     WriteInt(L"General", L"HighFrameRate", cfg::kHighFrameRate);
+    WriteInt(L"General", L"SkipLogos", cfg::kSkipLogos);
     WriteInt(L"Fixes", L"QteFix", cfg::kQteFix);
     WriteInt(L"Fixes", L"QteEase", cfg::kQteEase);
     WriteInt(L"Fixes", L"BladeModeFix", cfg::kBladeModeFix);
@@ -1752,6 +1755,7 @@ static void UpdateWarn(HWND dlg)
 static void Load(HWND dlg)
 {
     SetToggle(dlg, IDC_HFR, ReadInt(L"General", L"HighFrameRate", cfg::kHighFrameRate) != 0);
+    SetToggle(dlg, IDC_SKIPLOGOS, ReadInt(L"General", L"SkipLogos", cfg::kSkipLogos) != 0);
     SetToggle(dlg, IDC_QTE, ReadInt(L"Fixes", L"QteFix", cfg::kQteFix) != 0);
     SetToggle(dlg, IDC_BLADE, ReadInt(L"Fixes", L"BladeModeFix", cfg::kBladeModeFix) != 0);
     SetToggle(dlg, IDC_WEAPONSW, ReadInt(L"WeaponSwitch", L"Enabled", cfg::kWeaponSwitch) != 0);
@@ -1811,6 +1815,7 @@ static bool Save(HWND dlg)
     WriteInt(L"General", L"TargetFPS", SelectedValue(GetDlgItem(dlg, IDC_FPS)));
     WriteInt(L"General", L"MenuFPS", SelectedValue(GetDlgItem(dlg, IDC_MENUFPS)));
     WriteInt(L"General", L"HighFrameRate", GetToggle(dlg, IDC_HFR));
+    WriteInt(L"General", L"SkipLogos", GetToggle(dlg, IDC_SKIPLOGOS));
     WriteInt(L"Fixes", L"QteFix", GetToggle(dlg, IDC_QTE));
     WriteInt(L"Fixes", L"BladeModeFix", GetToggle(dlg, IDC_BLADE));
     WriteInt(L"WeaponSwitch", L"Enabled", GetToggle(dlg, IDC_WEAPONSW));
@@ -2121,7 +2126,7 @@ static void ApplyControlTexts(HWND dlg)
         { IDC_L_PIECES, L_LABEL_PIECES }, { IDC_L_BODIES, L_LABEL_BODIES }, { IDC_L_RES, L_LABEL_RES },
         { IDC_L_SSFACTOR, L_LABEL_SSFACTOR }, { IDC_L_SHAKE, L_LABEL_SHAKE }, { IDC_L_THEME, L_LABEL_THEME },
         { IDC_L_INTRO, L_LABEL_INTRO }, { IDC_L_LANG, L_LABEL_LANGUAGE },
-        { IDC_HFR, L_TOGGLE_HFR }, { IDC_VSYNC, L_TOGGLE_VSYNC }, { IDC_QTE, L_TOGGLE_QTE }, { IDC_BLADE, L_TOGGLE_BLADE },
+        { IDC_HFR, L_TOGGLE_HFR }, { IDC_VSYNC, L_TOGGLE_VSYNC }, { IDC_QTE, L_TOGGLE_QTE }, { IDC_BLADE, L_TOGGLE_BLADE }, { IDC_SKIPLOGOS, L_TOGGLE_SKIPLOGOS },
         { IDC_VERTPLUS, L_TOGGLE_VERTPLUS }, { IDC_SUPERSAMPLE, L_TOGGLE_SUPERSAMPLE }, { IDC_HUDASPECT, L_TOGGLE_HUDASPECT },
         { IDC_DUALSENSE, L_TOGGLE_DUALSENSE }, { IDC_TRIGGERS, L_TOGGLE_TRIGGERS }, { IDC_HAPTICS, L_TOGGLE_HAPTICS }, { IDC_L_HAPSTR, L_LABEL_HAPSTR },
         { IDC_PSICONS, L_TOGGLE_PSICONS }, { IDC_WEAPONSW, L_TOGGLE_WEAPONSW }, { IDC_PHOTO, L_TOGGLE_PHOTO },
@@ -2572,7 +2577,7 @@ static void RunLangCheck(HWND dlg)
     HBITMAP bmp = CreateCompatibleBitmap(wdc, client.right, client.bottom);
     HGDIOBJ oldBmp = SelectObject(mem, bmp);
     const int barTop = client.bottom - S(kBarH);
-    static const int kToggles[] = { IDC_HFR, IDC_VSYNC, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_HUDASPECT,
+    static const int kToggles[] = { IDC_HFR, IDC_VSYNC, IDC_QTE, IDC_BLADE, IDC_SKIPLOGOS, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_HUDASPECT,
                                     IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
     static const struct { int label, combo; } kPairs[] = {
         { IDC_L_FPS, IDC_FPS }, { IDC_L_MENU, IDC_MENUFPS }, { IDC_L_PIECES, IDC_KEEPCUTS }, { IDC_L_BODIES, IDC_KEEPBODIES },
@@ -2724,7 +2729,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         g_valueFont = MakeFont(18, FW_SEMIBOLD, L"Segoe UI");
         g_playFont = MakeFont(14, FW_BOLD, L"Segoe UI");
         g_monoFont = MakeFont(9, FW_NORMAL, L"Consolas");
-        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE, IDC_LANGBTN,
+        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_SKIPLOGOS, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_PSICONS, IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE, IDC_LANGBTN,
                               IDC_PHOTO, IDC_WEAPONSW, IDC_SOUND, IDC_LOGREFRESH, IDC_LOGFOLDER };
         for (int id : owner) SetWindowSubclass(GetDlgItem(dlg, id), HoverProc, 1, 0);
         for (int i = 0; i < PG_COUNT; ++i) SetWindowSubclass(GetDlgItem(dlg, IDC_NAV0 + i), HoverProc, 1, 0);

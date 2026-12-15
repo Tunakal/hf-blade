@@ -27,6 +27,7 @@ static const int kPresetKey    = 0x77;  // [General] PresetKey, F8: next FPS pre
 static const int kLogStats     = 1;     // [General] LogStats
 static const int kLogInput     = 0;     // [General] LogInput
 static const int kHighFrameRate = 1;    // [General] HighFrameRate
+static const int kSkipLogos     = 0;    // [General] SkipLogos
 static const int kEyeAdaptFix  = 1;     // [General] EyeAdaptFix: eye adaptation in real time, without waiting for the graphics card
 static const int kQteFix       = 1;     // [Fixes] QteFix
 static const int kQteEase      = 60;    // [Fixes] QteEase, percent 10..100

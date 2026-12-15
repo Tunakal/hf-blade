@@ -1180,9 +1180,24 @@ run at the wrong speed.
   no floating point. Only call sites in an allow-list (27, each seen in game with `LogCounters=1` and testing only the return
   value) advance by the original ticks of the frame; all others count as in the game. `CounterSites=` adds sites for tests.
   `MenuHoldCount` (section 19b) no longer calls the original.
-- The start-up logos do not use it: their update `0xa49b60` adds 1/60 s per frame (`0xa49bbe`, `0xa49bf3`, `0xa49c27`); those
-  three operands now point at the real frame time.
-- Not confirmed in game yet at 30 fps for the combat results and credits.
+- The start-up logos do not use `0x00ca8620`: `0xa49a70` queues 6 logos (`konami`, `kojima_p`, `p_games`, `havok`, `cri`,
+  `nvidia`), each with a 2.0 s hold (`0x163b740` at `0xa49b2b`). Their update `0xa49b60` adds/subtracts 1/60 s per frame
+  (`0xa49bbe` fade-in 1 s, `0xa49bf3` hold 2 s, `0xa49c27` fade-out 1 s); `InstallLogoTiming` redirects those three operands
+  to `g_logoStep` (real frame time).
+- **Why 30 fps still took 24 s after `LogoTiming` (static + `hfblade.log`):** nothing else in the logo sequence is
+  frame-counted. Six unskipped logos genuinely take 6 x 4.0 s = 24.0 s at 60 fps (before `LogoTiming`, 240 fps ran 4x fast at
+  ~6.3 s). With `LogoTiming`, unskipped logos measured 4.17 s at 30 fps and 4.14 s at 240 fps (the extra ~0.14 s/logo at 30 fps
+  is 2 frames for state 0/4 transitions plus ~3 frames because `0xe03a15` clamps the multiplier at 2.0). The 17 s 240 fps run
+  skipped holds on 5 logos; the skip check at `0xa49c09` only reads pad-0 trigger `0x1b7b914` bits `0xF0 | 0x100` (face buttons
+  + Start) in state 2 (hold), ignoring presses during the 1 s fade-in and 1 s fade-out. The loop `0xa52c30` has no per-iteration
+  count: `edi` is a 3-state boot FSM (0: `0xa4a130` waits for the 6 boot files from `0xa4a000`; 1: waits for loader thread
+  `0xa4a2e0` to set `[0x1be9180+0x94] == 2` and runs `0xa50eb0`; 2: ticks `0xa528a0` and exits once logo `+0x1a0` is non-zero).
+- **Skip option** (`[General] SkipLogos=0`, `InstallLogoSkip` in `src/framecounter.inl`): when 1, patches `0x00a49a70` (single
+  caller `0xa52c6e`) to set `[ecx+0x1a0] = 1` (`done`) and return 1 without queuing the 6 logo `.wtb` files. Ctor `0xa4cd30`
+  leaves `index = -1`, `fade = 0` and all file handles 0, so `0xa49b60` (update), `0xa4ed40` (draw) and `0xa499a0` (release)
+  are no-ops. `0xa52c30` still runs `0xa4a000` and waits through all boot states (`edi` 0 -> 1 -> 2, including loader thread
+  `+0x94 == 2`, `0xa50eb0` init and one `0xa528a0` tick), then exits immediately and `0xa52d80` sets `[0x1be9180+0x90] = 1`.
+- Not confirmed in game yet at 30 fps for the combat results and credits, or for `SkipLogos=1`.
 
 ## Goals (player list, 2026-11-12/13)
 

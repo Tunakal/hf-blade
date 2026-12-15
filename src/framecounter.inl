@@ -110,8 +110,8 @@ static void LogCounterSites()   // once a second from the limiter, only sites th
     if (n) Log("counters (call:calls/fires/limit/max per frame, per s; mode %d, step %d):%s", *At<int>(VA_RATE_MODE), int(g_counterStep), line);
 }
 
-// The start-up logos (update 0x00A49B60) fade in, hold and fade out by adding the constant 1/60 (0x0163BB98) each frame: half speed at
-// 30 fps, four times too fast at 240. The three instructions read our frame time instead.
+// The start-up logos (update 0x00A49B60) fade in (1 s), hold (2 s) and fade out (1 s) by adding/subtracting the constant 1/60
+// (0x0163BB98) each frame: half speed at 30 fps, four times too fast at 240. The three instructions read our frame time instead.
 static void InstallLogoTiming()
 {
     static const uintptr_t sites[] = { 0x00A49BBE, 0x00A49BF3, 0x00A49C27 };
@@ -127,12 +127,36 @@ static void InstallLogoTiming()
     Log("Start-up logos: timed by the real frame time.");
 }
 
+// [General] SkipLogos=1: patch logo load 0x00A49A70 (only caller 0x00A52C6E in 0x00A52C30) to mark the logo object done ([ECX+0x1A0]=1)
+// and return 1 without queuing the 6 .wtb files. Ctor 0x00A4CD30 leaves index=-1, fade=0 and all handles 0, so update (0x00A49B60), draw
+// (0x00A4ED40) and release (0x00A499A0) are no-ops, while 0x00A52C30 still runs 0x00A4A000 and waits through boot states 0->1->2 (the 6
+// boot files in 0x00A4A130, loader thread 0x00A4A2E0 setting [0x1BE9180+0x94]=2, 0x00A50EB0 init, and one 0x00A528A0 tick) before exiting.
+// Installed with the display patches, so it also works with HighFrameRate=0.
+static bool g_logosSkipped = false;
+static void InstallLogoSkip(const char* ini)
+{
+    if (!GetPrivateProfileIntA("General", "SkipLogos", 0, ini)) return;
+    static const uintptr_t VA_LOGO_LOAD = 0x00A49A70;
+    static const uint8_t kLogoLoadOrig[] = {
+        0x53, 0x56, 0x57, 0x8B, 0xF1, 0xE8, 0x16, 0xF0, 0x54, 0x00, 0x3D, 0x56, 0x05, 0x00, 0x00, 0x7F, 0x47
+    };
+    static const uint8_t kLogoLoadSkip[] = {
+        0xC7, 0x81, 0xA0, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,   // mov dword ptr [ecx+0x1A0], 1
+        0xB8, 0x01, 0x00, 0x00, 0x00,                                 // mov eax, 1
+        0xC3                                                          // ret
+    };
+    if (!Matches("LogoSkip", VA_LOGO_LOAD, kLogoLoadOrig, sizeof kLogoLoadOrig)) return;
+    WriteBytes(VA_LOGO_LOAD, kLogoLoadSkip, sizeof kLogoLoadSkip);
+    g_logosSkipped = true;
+    Log("Start-up logos: skipped (SkipLogos=1).");
+}
+
 static void InstallFrameCounter(const char* ini)
 {
     g_counterFix = GetPrivateProfileIntA("General", "CounterFix", 1, ini);
     if (g_counterFix) {
         for (uint32_t v : kCounterSites) g_counterAllow[g_counterAllowN++] = v;
-        InstallLogoTiming();
+        if (!g_logosSkipped) InstallLogoTiming();
     }
     g_logCounters = GetPrivateProfileIntA("General", "LogCounters", 0, ini);
     char list[256] = "";

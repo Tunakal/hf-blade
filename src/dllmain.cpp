@@ -2515,6 +2515,7 @@ static void Install()
     InstallShake();
     InstallButtonIcons(ini);
     InstallPadInput(ini);
+    InstallLogoSkip(ini);
 
     bool ok = Matches("Limiter", VA_LIMITER, kLimiterOrig, sizeof kLimiterOrig);
     ok &= Matches("Clamp", VA_CLAMP_SITE, kClampOrig, sizeof kClampOrig);

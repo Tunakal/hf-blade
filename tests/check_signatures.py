@@ -91,7 +91,8 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "SleepBodyA": (0x11E8A1F, bytes.fromhex("0FB6460940884609A8037513")), "SleepBodyB": (0x11E9389, bytes.fromhex("0FB6460940884609A8030F85")),
          "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
          "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000")),
-         "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00"))}
+         "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00")),
+         "LogoSkip": (0xA49A70, bytes.fromhex("5356578BF1E816F054003D560500007F47"))}
 # Fullscreen present parameters: opcode, relocated operand, immediate
 FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIntervalInit", 0xF982D2, "C705", 0x1F2061C, "01000000"),
               ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""),
@@ -110,6 +111,9 @@ RELOCATED = {"QteFsub%d" % i: (va, 0x0163CCE0, 0x25) for i, va in
 # Menu model viewer turn: FSUB (modrm 0x25) / FADD (0x05) dword [0x0163CF60]
 RELOCATED.update({"ViewerSpin%d" % i: (va, 0x0163CF60, m) for i, (va, m) in
                   enumerate(((0x9BC305, 0x25), (0x9BC338, 0x05), (0x9C32C6, 0x05), (0x9C3988, 0x25)))})
+# Start-up logos: FADD (modrm 0x05) / FSUB (0x25) dword [0x0163BB98] (1/60)
+RELOCATED.update({"LogoTiming%d" % i: (va, 0x0163BB98, m) for i, (va, m) in
+                  enumerate(((0xA49BBE, 0x05), (0xA49BF3, 0x25), (0xA49C27, 0x25)))})
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
