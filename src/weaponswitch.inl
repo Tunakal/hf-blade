@@ -179,11 +179,19 @@ static void WsFinish()
         const uint32_t load = *At<uint32_t>(VA_WS_LOADING); const int eq = *At<int>(VA_WS_EQUIPPED);
         if (load != lastLoad || eq != lastEq) { lastLoad = load; lastEq = eq; WsTrace("loading"); }
     }
-    if (GetTickCount64() - g_ws.pendingSince > (g_ws.frozen ? 3000u : 5000u)) {
-        Log("Weapon switch: weapon %d did not finish loading%s; giving up.", g_ws.toKind, g_ws.frozen ? " while the world was stopped" : "");
+    // The old weapon is already detached, so dropping the switch would leave Raiden with no boss-weapon object and the next
+    // boss-weapon attack would read [player+0xff8] as null and crash (2026-12-16). After 3 s stopped, let the world run and keep
+    // waiting to attach; only give up after 20 s more.
+    if (g_ws.frozen && GetTickCount64() - g_ws.pendingSince > 3000u) {
+        Log("Weapon switch: weapon %d still loading after 3 s; the world runs again while it finishes.", g_ws.toKind);
+        WsTrace("unfrozen while loading");
+        WsFreeze(false);
+        g_ws.pendingSince = GetTickCount64();
+    }
+    if (!g_ws.frozen && GetTickCount64() - g_ws.pendingSince > 20000u) {
+        Log("Weapon switch: weapon %d did not finish loading; giving up.", g_ws.toKind);
         WsTrace("gave up");
         g_ws.pending = false;
-        WsFreeze(false);
         return;
     }
     if (*At<uint32_t>(VA_WS_LOADING) != 0) return;

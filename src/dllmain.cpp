@@ -821,6 +821,9 @@ static void TraceInput()
 // Logs whenever the game's timing state changes, to identify menus / QTEs / cutscenes.
 static void TraceState()
 {
+    static int lastMsaa = -1;   // the game's MSAA sample count (0x1f20708, set by 0xf9bc30), so fps logs can be told apart
+    const int msaa = *At<int>(0x01F20708);
+    if (msaa != lastMsaa) { lastMsaa = msaa; Log("MSAA: %dx", msaa); }
     static uint32_t last = 0xFFFFFFFF;
     const uint32_t f060 = *At<uint32_t>(VA_FLAGS_060), f064 = *At<uint32_t>(VA_FLAGS_064), f084 = *At<uint32_t>(VA_FLAGS_084);
     const bool fixed = (f064 & 0x4000) && (f060 & 0x40000000);
