@@ -1076,6 +1076,18 @@ Found by reading the render target back after every draw of one frame and compar
 
 All three tested in game at 2560x1080 on a 1920x1200 screen, not yet on a real ultrawide screen.
 
+### 26e. The red low-health layer (static, 2026-12-18; confirmed in game by the player)
+
+With HudAspect on, the red edges shown at low health stopped at the 16:9 area (60 px short at the top and bottom of 1920x1200).
+- Owner: `cDamageDispBase` (vtable `0x016b8e94`) and `cDamageDispPrologueBase` (`0x016b8ed8`), each with its own UI layout at `+0x40`.
+  Their fourth method (`+0x0C`) is the shared layout draw `0x00cca890`.
+- The layout draw `0x00cf6b20` does not render. It takes new quads from the frame pool (`0x00f9b1f0`) and queues them with
+  `0x00a30800` (layer `0x67`); the renderer `0x00ccba80` runs later. A flag held during the draw method is gone by then.
+- **Patch** (`hudaspect.inl`): both vtable slots point at a wrapper that sets a thread-local flag while the layout draws (worker threads
+  draw several layouts at once). The queue function marks quads queued by a flagged thread: `+0x120`, the matrix mode loaded last, gets a value of ours. The constructor `0x00ccaa70` sets it to -1
+  and the renderer overwrites it, so a mark cannot outlive its quad. `UiQuadMatrix` gives marked quads the game's own matrix, which
+  stretches the layer over the screen as the game does. Only classes whose second method is `0x00ccba80` are marked.
+
 ## 27. Screen shake (static, 2026-12-07)
 
 - The shake manager `0x01beb8e0` has 16 slots at `0x01dc5f60` (`cCameraShake` and subclasses, 0x44 bytes).

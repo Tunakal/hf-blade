@@ -124,6 +124,9 @@ RELOCATED.update({"QteWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enumera
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
 CARRY_SLOW = (0x5B2779, 0x01643120)
+# The red low-health layer: the UI draw queue, and the draw method in the vtables of its two classes
+SITES["UiEnqueue"] = (0xA30800, bytes.fromhex("538B5C2408"))
+TINT_DRAW_SLOTS = (0x16B8EA0, 0x16B8EE4)
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
@@ -183,6 +186,8 @@ try:
     got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)
     want = bytes([0xD9, 0x05]) + struct.pack("<I", (CARRY_SLOW[1] + delta) & 0xFFFFFFFF)
     print("CarrySlow %s %s" % (got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
+    tint = [struct.unpack("<I", read(pi.hProcess, va + delta, 4))[0] - delta for va in TINT_DRAW_SLOTS]
+    print("TintDraw %s %s" % (" ".join("%08X" % v for v in tint), "OK" if tint == [0xCCA890] * 2 else "MISMATCH")); ok &= tint == [0xCCA890] * 2
     good_calls = 0
     for va in RATE_CALLS:
         c = read(pi.hProcess, va + delta, 5)
