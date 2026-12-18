@@ -347,6 +347,23 @@ multiplier.
   - **Patch** (`[Fixes] SlowMoFix`, default 1): the six `DEC`s subtract `g_ticksSlow`, the whole
     60 Hz ticks of this frame above 60 fps (0 or 1 at 120 fps), and 1 per frame otherwise, so the
     30 fps mode is unchanged.
+- **Cause 5** (reported 2026-12-18: the final Armstrong QTE runs far too fast in Blade Mode; fixed, confirmed in game by the player):
+  - Event `0x5e`: player actions `0x126` (`0x005b3df0`), `0x127` (`0x005ace80`) and `0x129` (`0x005b4790`, the last Blade Mode),
+    with matching states on Armstrong's side.
+  - 15 sites set an animation speed to `1.0 / [esi+0x910]`. That field is the stored `getRate()` (mult x slow), so this is cause 1
+    again, on a copy: 2x at 120 fps, 6x at 360.
+  - The slow-down before each cut is held while `[player+0x40a4]` is above 0, and the button is only taken in that window.
+    It drops by 1.0 per frame at `0x005b403f`, `0x005b42c3` and `0x005b4a34`, so it ended early.
+  - **Patch** (`BladeModeFix`): the 15 `FDIV`s become a `CALL` to a stub that multiplies by mult first; the three `FSUB`
+    operands point at `g_camScale` (mult, or 1.0 with F9).
+  - The same window counter is at 36 more sites (other enemies), not patched.
+- **Cause 6** (player's recording, 2026-12-18: Armstrong's attack with the lifted wreck hits before Blade Mode at about 240 fps,
+  and works at 60; fixed, confirmed in game by the player): Em0700 actions `0x20015` (`0x005b1c30`) and `0x20016` (`0x005b21f0`).
+  - `0x005b1fe8`: position += `[esi+0x1720..0x172c]` (0.5 units long) once per frame while the player is not in Blade Mode.
+  - `0x005b2773`: position += that vector x 0.024 (`0x01643120`) once per frame while he is.
+  - Neither reads the step, so he arrives fps/60 times too early.
+  - **Patch** (`BladeModeFix`): the first block becomes a `JMP` to code that scales by `g_camScale`; the `FLD` of 0.024 points at
+    `0.024 x g_camScale`.
 
 ## 14. Persistent debris (static, partly delegated; hook bytes verified by me)
 

@@ -98,6 +98,21 @@ static const uintptr_t VA_GET_RATE = 0x00E049B0;   // thiscall, no stack args, r
 static const uintptr_t VA_RATE_DIV_CALLS[] = {
     0x005CC9B8, 0x005CD009, 0x005CD063, 0x005CD1DE, 0x005CD35E, 0x005CD4DF, 0x005CD64E, 0x005CD7CE, 0x005CDDE8,
     0x005CDF77, 0x005CE193, 0x005CE67E, 0x005CE7FE, 0x005CE97D, 0x005CEBFD, 0x008CE295, 0x00AE44C7 };
+// Armstrong's final QTE (player actions 0x126, 0x127, 0x129 and Armstrong's side) has the same mistake on a stored copy
+// of the rate: animation speed = 1.0 / [ESI+0x910], set once per step. FDIV dword [ESI+0x910]; ST0 is 1.0 at every site.
+static const uintptr_t VA_STEP_DIV[] = {
+    0x005ACFC6, 0x005ACFE7, 0x005B3F49, 0x005B3F69, 0x005B41CD, 0x005B41ED, 0x005B48FF,                 // Raiden, weapon
+    0x005BB10C, 0x005BB12B, 0x005BB427, 0x005BB446, 0x005BB954, 0x005BB973, 0x005BC0C4, 0x005BC106 };   // Armstrong
+static const uint8_t   kStepDivOrig[] = { 0xD8, 0xB6, 0x10, 0x09, 0x00, 0x00 };
+// The slow-down before each of its cuts, and the time to press Blade Mode, count frames: FSUB dword [0x0163B5E0] (1.0).
+static const uintptr_t VA_QTE_WINDOW[] = { 0x005B403F, 0x005B42C3, 0x005B4A34 };
+static const uintptr_t VA_QTE_WINDOW_CONST = 0x0163B5E0;
+// Armstrong carrying the wreck at the player (Em0700 actions 0x20015, 0x20016): two branches move him by a fixed step per frame.
+static const uintptr_t VA_CARRY_MOVE = 0x005B1FE8, VA_CARRY_MOVE_RESUME = 0x005B2018;   // position += [ESI+0x1720..0x172C]
+static const uint8_t   kCarryMoveOrig[] = {
+    0xD9, 0x46, 0x50, 0xD8, 0x86, 0x20, 0x17, 0x00, 0x00, 0xD9, 0x5E, 0x50, 0xD9, 0x86, 0x24, 0x17, 0x00, 0x00, 0xD8, 0x46, 0x54, 0xD9, 0x5E, 0x54,
+    0xD9, 0x86, 0x28, 0x17, 0x00, 0x00, 0xD8, 0x46, 0x58, 0xD9, 0x5E, 0x58, 0xD9, 0x86, 0x2C, 0x17, 0x00, 0x00, 0xD8, 0x46, 0x5C, 0xD9, 0x5E, 0x5C };
+static const uintptr_t VA_CARRY_SLOW = 0x005B2779, VA_CARRY_SLOW_CONST = 0x01643120;    // Blade Mode: FLD dword [0.024]
 // Slow-mo ramp lerps "inter += (target - inter) * k" applied per frame: FMUL dword [ESI+0x3430].
 static const uintptr_t VA_LERP_WORLD = 0x00BC285A, VA_LERP_WORLD_RESUME = 0x00BC2860;
 static const uintptr_t VA_LERP_PLAYER = 0x00BC287C, VA_LERP_PLAYER_RESUME = 0x00BC2882;
@@ -187,6 +202,8 @@ extern "C" __declspec(naked) void FrameDeltaHook()
 }
 
 extern "C" {
+    float     g_carrySlow = 0.024f;     // 0.024 * g_camScale: Armstrong's step in Blade Mode (VA_CARRY_SLOW)
+    uintptr_t g_carryMoveResume = 0;
     float     g_camScale = 1.0f;        // min(mult, g_multCap) while HFR is on, else 1
     uintptr_t g_camPitchResume = 0, g_camYawResume = 0;
 }
@@ -223,6 +240,7 @@ static void UpdateFrameScalars()
     g_multCap = (g_hfrOn && g_targetFps < 60 && *reinterpret_cast<const int*>(VA_RATE_MODE + g_delta) != 1) ? 2.01f : 1.0f;
     const bool scale = g_hfrOn && mult > 0.0f && mult < g_multCap;
     g_camScale = scale ? mult : 1.0f;
+    g_carrySlow = 0.024f * g_camScale;
     g_qteDecay = 0.01f * mult * ease;
     g_viewerStep = 0.0872665f * (mult > 0.0f ? mult : 1.0f);
     acc += mult;
@@ -260,6 +278,25 @@ extern "C" __declspec(naked) void GetRateNoMult()
         je    done
         fdiv  dword ptr [eax]
     done:
+        ret
+    }
+}
+
+// Replaces "FDIV dword [ESI+0x910]" (CALL + NOP): ST0 * mult / step, so only the slow-down is cancelled.
+// Keeps every register and the flags; uses no extra x87 slot.
+extern "C" __declspec(naked) void StepDivNoMult()
+{
+    __asm {
+        pushfd
+        push  eax
+        mov   eax, dword ptr [g_multPtr]
+        cmp   dword ptr [eax], 0        // multiplier not initialised yet: as the game
+        je    plain
+        fmul  dword ptr [eax]
+    plain:
+        fdiv  dword ptr [esi + 0x910]
+        pop   eax
+        popfd
         ret
     }
 }
@@ -1346,6 +1383,70 @@ static void InstallQte(const char* ini)
         (unsigned)_countof(VA_QTE_FSUB), (unsigned)(1 + _countof(VA_QTE_INC94C)), ease);
 }
 
+// Armstrong's final QTE in real time: 15 animation speeds and 3 frame-counted windows, all or nothing.
+// See docs/RESEARCH.md section 13, cause 5. g_multPtr must be set.
+static void InstallArmstrongQte()
+{
+    bool ok = true;
+    for (uintptr_t va : VA_STEP_DIV) ok &= Matches("StepDiv", va, kStepDivOrig, sizeof kStepDivOrig);
+    const uint32_t one = uint32_t(VA_QTE_WINDOW_CONST + g_delta);
+    for (uintptr_t va : VA_QTE_WINDOW) {
+        const uint8_t* p = At<uint8_t>(va);
+        const uint32_t operand = *reinterpret_cast<const uint32_t*>(p + 2);
+        if (p[0] == 0xD8 && p[1] == 0x25 && operand == one) continue;
+        Log("Signature mismatch at QteWindow (0x%08X): %02X %02X %08X", (unsigned)(va + g_delta), p[0], p[1], operand);
+        ok = false;
+    }
+    if (!ok) { Log("Armstrong final QTE: signatures do not match. Not applied."); return; }
+    for (uintptr_t va : VA_STEP_DIV) WriteCall(va, &StepDivNoMult, sizeof kStepDivOrig);
+    const uint32_t step = uint32_t(reinterpret_cast<uintptr_t>(&g_camScale));   // 60 Hz ticks per frame, 1 with F9
+    for (uintptr_t va : VA_QTE_WINDOW) WriteBytes(va + 2, &step, sizeof step);
+    Log("Armstrong final QTE: %u animation speeds and %u windows in real time.",
+        (unsigned)_countof(VA_STEP_DIV), (unsigned)_countof(VA_QTE_WINDOW));
+}
+
+// Replaces the four "position += velocity" of 0x005b1fe8: velocity is per 60 Hz frame. Touches no register.
+extern "C" __declspec(naked) void CarryMoveHook()
+{
+    __asm {
+        fld   dword ptr [esi + 0x1720]
+        fmul  dword ptr [g_camScale]
+        fadd  dword ptr [esi + 0x50]
+        fstp  dword ptr [esi + 0x50]
+        fld   dword ptr [esi + 0x1724]
+        fmul  dword ptr [g_camScale]
+        fadd  dword ptr [esi + 0x54]
+        fstp  dword ptr [esi + 0x54]
+        fld   dword ptr [esi + 0x1728]
+        fmul  dword ptr [g_camScale]
+        fadd  dword ptr [esi + 0x58]
+        fstp  dword ptr [esi + 0x58]
+        fld   dword ptr [esi + 0x172C]
+        fmul  dword ptr [g_camScale]
+        fadd  dword ptr [esi + 0x5C]
+        fstp  dword ptr [esi + 0x5C]
+        jmp   dword ptr [g_carryMoveResume]
+    }
+}
+
+// Armstrong's approach with the wreck in real time. See docs/RESEARCH.md section 13, cause 6.
+static void InstallArmstrongCarry()
+{
+    const uint8_t* p = At<uint8_t>(VA_CARRY_SLOW);
+    const uint32_t operand = *reinterpret_cast<const uint32_t*>(p + 2);
+    const bool slow = p[0] == 0xD9 && p[1] == 0x05 && operand == uint32_t(VA_CARRY_SLOW_CONST + g_delta);
+    if (!slow) Log("Signature mismatch at CarrySlow (0x%08X): %02X %02X %08X", (unsigned)(VA_CARRY_SLOW + g_delta), p[0], p[1], operand);
+    if (!Matches("CarryMove", VA_CARRY_MOVE, kCarryMoveOrig, sizeof kCarryMoveOrig) || !slow) {
+        Log("Armstrong wreck attack: signatures do not match. Not applied.");
+        return;
+    }
+    g_carryMoveResume = VA_CARRY_MOVE_RESUME + g_delta;
+    WriteJmp(VA_CARRY_MOVE, &CarryMoveHook, 9);   // the first two instructions; the rest is skipped
+    const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(&g_carrySlow));
+    WriteBytes(VA_CARRY_SLOW + 2, &addr, sizeof addr);
+    Log("Armstrong wreck attack: approach in real time.");
+}
+
 // Makes Blade Mode / synced "unslowed" animations and the slow-mo ramp frame-rate independent.
 static void InstallBlade(const char* ini)
 {
@@ -1372,6 +1473,8 @@ static void InstallBlade(const char* ini)
     WriteJmp(VA_LERP_WORLD, &LerpWorldHook, sizeof kLerpOrig);
     WriteJmp(VA_LERP_PLAYER, &LerpPlayerHook, sizeof kLerpOrig);
     Log("Blade Mode fix applied: %u rate-division sites, 2 slow-mo ramps.", (unsigned)_countof(VA_RATE_DIV_CALLS));
+    InstallArmstrongQte();
+    InstallArmstrongCarry();
 
     unsigned drains = 0;
     for (uintptr_t va : VA_BLADE_DRAIN)

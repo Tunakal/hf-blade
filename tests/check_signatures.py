@@ -115,6 +115,16 @@ RELOCATED.update({"ViewerSpin%d" % i: (va, 0x0163CF60, m) for i, (va, m) in
 RELOCATED.update({"LogoTiming%d" % i: (va, 0x0163BB98, m) for i, (va, m) in
                   enumerate(((0xA49BBE, 0x05), (0xA49BF3, 0x25), (0xA49C27, 0x25)))})
 
+# Armstrong's final QTE: FDIV dword [ESI+0x910] (animation speeds) and FSUB dword [0x0163B5E0] (1.0, frame-counted windows)
+SITES.update({"StepDiv%d" % i: (va, bytes.fromhex("D8B610090000")) for i, va in
+              enumerate((0x5ACFC6, 0x5ACFE7, 0x5B3F49, 0x5B3F69, 0x5B41CD, 0x5B41ED, 0x5B48FF, 0x5BB10C, 0x5BB12B,
+                         0x5BB427, 0x5BB446, 0x5BB954, 0x5BB973, 0x5BC0C4, 0x5BC106))})
+RELOCATED.update({"QteWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enumerate((0x5B403F, 0x5B42C3, 0x5B4A34))})
+
+# Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
+SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
+CARRY_SLOW = (0x5B2779, 0x01643120)
+
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
     import os, re
@@ -170,6 +180,9 @@ try:
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
+    got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)
+    want = bytes([0xD9, 0x05]) + struct.pack("<I", (CARRY_SLOW[1] + delta) & 0xFFFFFFFF)
+    print("CarrySlow %s %s" % (got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
     good_calls = 0
     for va in RATE_CALLS:
         c = read(pi.hProcess, va + delta, 5)
