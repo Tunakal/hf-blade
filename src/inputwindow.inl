@@ -1,7 +1,7 @@
 // Stick-gesture and attack-buffer input windows ([Fixes] InputWindowFix). See docs/RESEARCH.md section 31.
 // The stick-gesture recognizer 0x00b84e50 (thiscall, ECX = player, plain RET) and the countdown block right after
 // both of its call sites decrement integer frame counters by 1 per rendered frame without reading the frame
-// multiplier, so double-forward + attack, back-forward + attack, 360 spin and attack buffers shrink above 60 fps.
+// multiplier, so double-forward + attack, back-forward + attack, 360 spin, parry and attack buffers shrink above 60 fps.
 // Wrapping both calls pre-adjusts active (> 0) counters so each frame's net change is -g_ticksSlow (0/1 above 60 fps,
 // 1 at 60 fps or with F9 off, up to 2 below 60 fps).
 
@@ -35,6 +35,8 @@ extern "C" void __cdecl InputWindowPre(uint8_t* pl)
         // Caller-side, decremented while != 0 immediately after CALL 0x00b84e50 in both callers:
         0x2568, 0x256C,                                                    // light / heavy attack buffers (set to 10 / 14)
         0x25B4, 0x25B8, 0x25BC,                                            // caller-side input windows
+        0x2570,                                                            // accepted parry, waiting to start (set to 10)
+        0x2578,                                                            // attack pressed before the stick (set to 8)
     };
     for (uint32_t off : kOffsets) {
         int32_t* p = reinterpret_cast<int32_t*>(pl + off);
@@ -47,6 +49,10 @@ extern "C" void __cdecl InputWindowPre(uint8_t* pl)
             *p = nv > 1 ? nv : 1;
         }
     }
+    // Parry: how long the stick has been tilted. It counts up by 1 per frame later in the same function and a parry
+    // needs 0 < x < 15, so it is pre-adjusted the other way; the game's INC brings a 0 back to 1 before the test.
+    int32_t* held = reinterpret_cast<int32_t*>(pl + 0x257C);
+    if (*held > 0) *held += ticks - 1;
 }
 
 // Replaces CALL 0x00b84e50 (thiscall, ECX = player, plain RET). Preserves every register, flags and stack.
@@ -77,6 +83,6 @@ static void InstallInputWindow(const char* ini)
         WriteCall(VA_INPUT_WIN[i], &InputWindowHook, 5);
         ++n;
     }
-    if (n) Log("Input windows: stick double-tap and attack windows run in real time (%u sites).", n);
+    if (n) Log("Input windows: stick double-tap, attack and parry windows run in real time (%u sites).", n);
     else Log("Input windows: signatures do not match. Not applied.");
 }

@@ -98,7 +98,8 @@ FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIn
               ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""),
               ("PhotoMouse", 0xDD97E7, "C705", 0x1DD07F8, "01000000C3"))   # last one: photo-mode mouse poll tail
 RATE_CALLS = (0x5CC9B8, 0x5CD009, 0x5CD063, 0x5CD1DE, 0x5CD35E, 0x5CD4DF, 0x5CD64E, 0x5CD7CE, 0x5CDDE8,
-              0x5CDF77, 0x5CE193, 0x5CE67E, 0x5CE7FE, 0x5CE97D, 0x5CEBFD, 0x8CE295, 0xAE44C7)
+              0x5CDF77, 0x5CE193, 0x5CE67E, 0x5CE7FE, 0x5CE97D, 0x5CEBFD, 0x8CE295, 0xAE44C7,
+              0xBE4E62, 0x89B265, 0x8CCBA9)   # last three: Blade Mode entry
 CORPSE_CALLS = {0x940417: 0x5D8210, 0x5DDD26: 0x9FDDE0, 0x5DE049: 0x9FDDE0, 0x5DE6F2: 0x9FDDE0, 0x5E6831: 0x9FDDE0,
                 0x93EE1C: 0x9FDDE0, 0xB3479F: 0x940450, 0xA54607: 0x943660,   # debris deletes, vanish, manager update
                 0xB3F668: 0xB346D0, 0xB3F8C7: 0xB346D0, 0xB3F9B8: 0xB346D0, 0xB35ABA: 0xB346D0,
@@ -120,6 +121,17 @@ SITES.update({"StepDiv%d" % i: (va, bytes.fromhex("D8B610090000")) for i, va in
               enumerate((0x5ACFC6, 0x5ACFE7, 0x5B3F49, 0x5B3F69, 0x5B41CD, 0x5B41ED, 0x5B48FF, 0x5BB10C, 0x5BB12B,
                          0x5BB427, 0x5BB446, 0x5BB954, 0x5BB973, 0x5BC0C4, 0x5BC106))})
 RELOCATED.update({"QteWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enumerate((0x5B403F, 0x5B42C3, 0x5B4A34))})
+
+# Follow camera (camfollow.inl): FMUL dword [k], the tables are read from that file
+def _cam_ease():
+    import os, re
+    f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "camfollow.inl")
+    s = open(f, encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ (0x0163[0-9A-F]{4}), ", s)]
+    return [(int(va, 16), consts[int(i)]) for va, i in re.findall(r"\{ (0x00DA[0-9A-F]{4}), (\d) \}", s)]
+CAM_EASE = _cam_ease()
+assert len(CAM_EASE) == 33
+RELOCATED.update({"CamEase%d" % i: (va, k, 0x0D) for i, (va, k) in enumerate(CAM_EASE)})
 
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))

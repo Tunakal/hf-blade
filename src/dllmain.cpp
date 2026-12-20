@@ -98,6 +98,9 @@ static const uintptr_t VA_GET_RATE = 0x00E049B0;   // thiscall, no stack args, r
 static const uintptr_t VA_RATE_DIV_CALLS[] = {
     0x005CC9B8, 0x005CD009, 0x005CD063, 0x005CD1DE, 0x005CD35E, 0x005CD4DF, 0x005CD64E, 0x005CD7CE, 0x005CDDE8,
     0x005CDF77, 0x005CE193, 0x005CE67E, 0x005CE7FE, 0x005CE97D, 0x005CEBFD, 0x008CE295, 0x00AE44C7 };
+// Blade Mode entry (Raiden, Sam, Wolf): world slow-down = getRate() * [player+0x4078]. The slow-rate cascade multiplies
+// by the frame multiplier again, so the world ran at 1/4 of the intended speed at 240 fps. Same stub.
+static const uintptr_t VA_BLADE_ENTRY_CALLS[] = { 0x00BE4E62, 0x0089B265, 0x008CCBA9 };
 // Armstrong's final QTE (player actions 0x126, 0x127, 0x129 and Armstrong's side) has the same mistake on a stored copy
 // of the rate: animation speed = 1.0 / [ESI+0x910], set once per step. FDIV dword [ESI+0x910]; ST0 is 1.0 at every site.
 static const uintptr_t VA_STEP_DIV[] = {
@@ -229,6 +232,7 @@ extern "C" __declspec(naked) void CamYawHook()
 // Called once per frame. The game computes the multiplier at the start of the next frame;
 // using the latest value is accurate to within one frame.
 static void UpdateCounterStep(float mult);   // framecounter.inl
+static void UpdateCamEase();                 // camfollow.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -241,6 +245,7 @@ static void UpdateFrameScalars()
     const bool scale = g_hfrOn && mult > 0.0f && mult < g_multCap;
     g_camScale = scale ? mult : 1.0f;
     g_carrySlow = 0.024f * g_camScale;
+    UpdateCamEase();
     g_qteDecay = 0.01f * mult * ease;
     g_viewerStep = 0.0872665f * (mult > 0.0f ? mult : 1.0f);
     acc += mult;
@@ -1453,14 +1458,15 @@ static void InstallBlade(const char* ini)
     if (!GetPrivateProfileIntA("Fixes", "BladeModeFix", 1, ini)) { Log("Blade Mode fix disabled (BladeModeFix=0)."); return; }
 
     bool ok = true;
-    for (uintptr_t va : VA_RATE_DIV_CALLS) {
+    const auto callsGetRate = [](const char* name, uintptr_t va) {
         const uint8_t* p = At<uint8_t>(va);
         const uintptr_t target = va + g_delta + 5 + *reinterpret_cast<const int32_t*>(p + 1);
-        if (p[0] != 0xE8 || target != VA_GET_RATE + g_delta) {
-            Log("Signature mismatch at RateDiv (0x%08X): %02X -> 0x%08X", (unsigned)(va + g_delta), p[0], (unsigned)target);
-            ok = false;
-        }
-    }
+        if (p[0] == 0xE8 && target == VA_GET_RATE + g_delta) return true;
+        Log("Signature mismatch at %s (0x%08X): %02X -> 0x%08X", name, (unsigned)(va + g_delta), p[0], (unsigned)target);
+        return false;
+    };
+    for (uintptr_t va : VA_RATE_DIV_CALLS) ok &= callsGetRate("RateDiv", va);
+    for (uintptr_t va : VA_BLADE_ENTRY_CALLS) ok &= callsGetRate("BladeEntry", va);
     ok &= Matches("LerpWorld", VA_LERP_WORLD, kLerpOrig, sizeof kLerpOrig);
     ok &= Matches("LerpPlayer", VA_LERP_PLAYER, kLerpOrig, sizeof kLerpOrig);
     if (!ok) { Log("Blade Mode fix: signatures do not match. Not applied."); return; }
@@ -1470,9 +1476,11 @@ static void InstallBlade(const char* ini)
     g_lerpWorldResume = VA_LERP_WORLD_RESUME + g_delta;
     g_lerpPlayerResume = VA_LERP_PLAYER_RESUME + g_delta;
     for (uintptr_t va : VA_RATE_DIV_CALLS) WriteCall(va, &GetRateNoMult, 5);
+    for (uintptr_t va : VA_BLADE_ENTRY_CALLS) WriteCall(va, &GetRateNoMult, 5);
     WriteJmp(VA_LERP_WORLD, &LerpWorldHook, sizeof kLerpOrig);
     WriteJmp(VA_LERP_PLAYER, &LerpPlayerHook, sizeof kLerpOrig);
-    Log("Blade Mode fix applied: %u rate-division sites, 2 slow-mo ramps.", (unsigned)_countof(VA_RATE_DIV_CALLS));
+    Log("Blade Mode fix applied: %u rate-division sites, %u entry slow-downs, 2 slow-mo ramps.",
+        (unsigned)_countof(VA_RATE_DIV_CALLS), (unsigned)_countof(VA_BLADE_ENTRY_CALLS));
     InstallArmstrongQte();
     InstallArmstrongCarry();
 
@@ -2537,6 +2545,7 @@ static void InstallCrashGuards()
 #include "eyeadapt.inl"
 #include "framecounter.inl"
 #include "inputwindow.inl"
+#include "camfollow.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2697,6 +2706,7 @@ static void Install()
     InstallQte(ini);
     InstallSlowMo(ini);
     InstallInputWindow(ini);
+    InstallCamFollow(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);

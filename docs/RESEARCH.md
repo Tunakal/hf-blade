@@ -365,6 +365,13 @@ multiplier.
   - **Patch** (`BladeModeFix`): the first block becomes a `JMP` to code that scales by `g_camScale`; the `FLD` of 0.024 points at
     `0.024 x g_camScale`.
 
+- **Cause 7** (static, 2026-12-20; found while reading GitHub issue 4; confirmed in game by the player): the slow-down on entering Blade Mode.
+  - `0x00be4e62` (Raiden), `0x0089b265` (Sam) and `0x008ccba9` (Wolf) set the world target to `getRate() * [player+0x4078]`.
+    getRate includes mult, and the cascade `0x00e087f0` multiplies by mult again: the world ran at 1/2 of the intended speed at
+    120 fps, 1/4 at 240, and 2x at 30.
+  - **Patch** (`BladeModeFix`): the three `CALL`s go to the stub of cause 1 (`getRate() / mult`).
+  - This makes the world too slow, not too fast, so it does not explain the fast camera in that report.
+
 ## 14. Persistent debris (static, partly delegated; hook bytes verified by me)
 
 Goal: keep the pieces of the last N cuts instead of letting them explode and vanish.
@@ -878,8 +885,8 @@ Reported 2026-11-12: the right-stick camera turned faster the higher the frame r
   `x*|x|*K*arg` (K = 0.4). Only the clamp, `mult * 8 deg`, is scaled by the multiplier.
 - **Patch** (`CameraTurnFix`): both `FMUL [ESP+0x4C]; FSTP [ESP]` sites (`0x00db99cb` pitch,
   `0x00db9a3d` yaw) also multiply by `min(mult, 1)`. 60 fps and below are unchanged.
-- **Not changed:** the follow/recentre terms `+0x788` / `+0x78C` are per-frame lerps (diff × 0.1), so
-  auto-recentring is still a little faster at high fps.
+- The follow/recentre terms `+0x788` / `+0x78C` are per-frame lerps (diff × 0.1) and were left alone here;
+  section 33 fixes them.
 - **Unverified:** whether mouse look also goes through the stick path. If it does not, mouse speed is
   unaffected.
 
@@ -1194,7 +1201,15 @@ Reported on Nexus: the fps drops during QTEs. In Sundowner's opening mash QTE th
   (identical at 60 fps and with F9 off), and subtracts `g_ticksSlow - 1` clamped to at least 1 when
   `g_ticksSlow > 1` so the game's own active branch still decrements it to 0.
 - **Left out:** the remaining unaudited counters in the callers' trailing block (such as chord timers
-  `+0x2590`/`+0x2594`, `+0xE78`/`+0xE7C` and the parry stick-held `INC` counter `+0x257C`).
+  `+0x2590`/`+0x2594` and `+0xE78`/`+0xE7C`).
+- **Parry** (GitHub issue 4, 2026-12-19: parries much harder at 240 fps). Three more counters, same two functions:
+  - `+0x257C` counts up while the stick is tilted (`0x00b93ddf`, `0x00a9aab4`); a parry needs 0 < x < 15. That is
+    233 ms at 60 fps and 58 ms at 240.
+  - `+0x2570` holds an accepted parry until it can start (set to 10, read at `0x00b8cdbc`).
+  - `+0x2578` remembers an attack pressed before the stick (set to 8).
+  - **Patch** (same wrapper and setting): the two countdowns join the list. `+0x257C` is pre-adjusted the other way, by
+    `g_ticksSlow - 1` while it is above 0; the game's `INC` follows before the test, so it never reads 0 while tilted.
+  - Checked with the signature test and a simulation of the counters from 30 to 360 fps; confirmed in game by the player (2026-12-20).
 
 ## 32. HUD and menu frame counter (static + in-game log, 2026-12-15)
 
@@ -1227,6 +1242,18 @@ run at the wrong speed.
   are no-ops. `0xa52c30` still runs `0xa4a000` and waits through all boot states (`edi` 0 -> 1 -> 2, including loader thread
   `+0x94 == 2`, `0xa50eb0` init and one `0xa528a0` tick), then exits immediately and `0xa52d80` sets `[0x1be9180+0x90] = 1`.
 - Not confirmed in game yet at 30 fps for the combat results and credits, or for `SkipLogos=1`.
+
+## 33. Follow camera (static, 2026-12-20)
+
+Reported in GitHub issue 4: at 240 fps the camera trails Raiden, recentres and moves in codec calls faster than at 60.
+- The camera states between `0x00da2000` and `0x00dae700` ease toward a target by a fixed share per rendered frame,
+  `x += (target - x) * k`, without reading the multiplier. At k = 0.1 the gap left after 0.25 s is 21% at 60 fps and 0.2% at 240.
+- 33 sites, all `FMUL dword [k]`: yaw and pitch steps `+0x788` / `+0x78C`, yaw `+0x790`, side `+0x800`, distance `+0x7F4`,
+  height `+0x4C4`; k = 0.1, 0.05, 0.06, 0.04, 0.01 or 0.14.
+- **Patch** (`src/camfollow.inl`, `[Fixes] CameraFollowFix`, default 1): the operands point at `1 - (1 - k)^mult`, updated once
+  per frame. This is k itself at 60 fps and with F9. All or nothing on the signatures.
+- Left out: `0x00da22e7` (not an ease) and the 0.96 position terms beside the height ones (almost a snap at any rate).
+- Confirmed in game by the player (2026-12-20). Whether codec calls use these states is not confirmed.
 
 ## Goals (player list, 2026-11-12/13)
 
