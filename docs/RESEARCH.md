@@ -268,6 +268,10 @@ multiplier.
   - sites `0x005ac120`, `0x005ac5b3`, `0x005aeea5`, `0x00840ac9`, `0x008410fa`.
   - **Patch:** point the FSUB operand at a mod float `0.01 × mult`. The shared 0.01 constant itself is
     left unchanged.
+- **Sundowner's shields, second cause (2026-12-20, GitHub issue 4: still hard at 240 fps):** his side of the QTE is `0x0058f4e0`. While the
+  gauge `+0x920` is full it adds the step `+0x910` to `+0x928` (`0x0058f859`) and the QTE is won above 5.0. One press fills the gauge for
+  one frame only, so it took 6 presses at 60 fps and 21 at 240. The time limit `+0x924` is real time and was right.
+  - **Patch** (`QteFix`): that `FADD` adds `step / mult`, so each press counts the same at any rate. Confirmed in game by the player (2026-12-20).
 - **EM0130/0131 finish QTE** (`EM013x_FINISHQTE_RENDA`):
   - the gauge decrements by one per frame at `0x006127b7` (`DEC [ESI+0x948]`);
   - a 300-frame timeout increments at `0x00612782` (`INC [ESI+0x94C]`);
@@ -356,7 +360,9 @@ multiplier.
     It drops by 1.0 per frame at `0x005b403f`, `0x005b42c3` and `0x005b4a34`, so it ended early.
   - **Patch** (`BladeModeFix`): the 15 `FDIV`s become a `CALL` to a stub that multiplies by mult first; the three `FSUB`
     operands point at `g_camScale` (mult, or 1.0 with F9).
-  - The same window counter is at 36 more sites (other enemies), not patched.
+  - The same window counter is at 37 more sites (other enemies, bosses, DLC characters). Since 2026-12-20 all of them are in real
+    time (`InstallBladeWindows`): 36 `FSUB [1.0]` operands, and `0x0050aa23`, which takes its 1.0 from ST1, through a `CALL`.
+    `0x004d084c` already subtracts mult. Not yet tested in game.
 - **Cause 6** (player's recording, 2026-12-18: Armstrong's attack with the lifted wreck hits before Blade Mode at about 240 fps,
   and works at 60; fixed, confirmed in game by the player): Em0700 actions `0x20015` (`0x005b1c30`) and `0x20016` (`0x005b21f0`).
   - `0x005b1fe8`: position += `[esi+0x1720..0x172c]` (0.5 units long) once per frame while the player is not in Blade Mode.
@@ -1200,8 +1206,9 @@ Reported on Nexus: the fps drops during QTEs. In Sundowner's opening mash QTE th
   when `g_ticksSlow == 0` (net 0 after the game's `DEC`), leaves it untouched when `g_ticksSlow == 1`
   (identical at 60 fps and with F9 off), and subtracts `g_ticksSlow - 1` clamped to at least 1 when
   `g_ticksSlow > 1` so the game's own active branch still decrements it to 0.
-- **Left out:** the remaining unaudited counters in the callers' trailing block (such as chord timers
-  `+0x2590`/`+0x2594` and `+0xE78`/`+0xE7C`).
+- **The rest of the block** (2026-12-20): action buffers `+0x2574`, `+0x2580..+0x2588`, `+0x2598`, `+0x25A4..+0x25B0` and the two-button
+  chords `+0x2590`/`+0x2594`, `+0xE78`/`+0xE7C` (15 frames) and `+0xE70`/`+0xE74` (12) are now in the list. Every reader was
+  checked: they only test for zero or above zero. Not yet tested in game.
 - **Parry** (GitHub issue 4, 2026-12-19: parries much harder at 240 fps). Three more counters, same two functions:
   - `+0x257C` counts up while the stick is tilted (`0x00b93ddf`, `0x00a9aab4`); a parry needs 0 < x < 15. That is
     233 ms at 60 fps and 58 ms at 240.
@@ -1254,6 +1261,46 @@ Reported in GitHub issue 4: at 240 fps the camera trails Raiden, recentres and m
   per frame. This is k itself at 60 fps and with F9. All or nothing on the signatures.
 - Left out: `0x00da22e7` (not an ease) and the 0.96 position terms beside the height ones (almost a snap at any rate).
 - Confirmed in game by the player (2026-12-20). Whether codec calls use these states is not confirmed.
+
+## 34. Frame-counted timers of enemies and player states (static, 2026-12-20)
+
+A scan of the whole `.text` looked for `field += constant` and `field += (target - field) * k` without the multiplier.
+- 212 enemy and player sites are patched (`src/timesteps.inl`, `[Fixes] EnemyTimingFix`, default 1): countdowns in frames (`-1`) or seconds (`-1/60`,
+  `-1/30`), fades and gauges (0.003 to 0.2 per frame), and 54 eases with k = 0.1 (mostly enemy turn and aim, `+0x1660`, `+0x1590`).
+  Each operand points at `c * mult`, or `1 - (1 - k)^mult` for eases. At 60 fps and with F9 this is the original constant.
+- One example of each group (field and constant) was read; the others in a group are the same code for another enemy.
+- **Left out on purpose:** whole-number countdowns in enemy code (many count shots or hits, not time), steps that run once per event,
+  the fade of cut pieces (`0x005dad36`, `0x005ddd37`, `0x005de05a` and copies: section 14 depends on them), and `+0xCC` in Blade Mode.
+- Zandatsu spine: `0x00ae41a3` and `0x00ae44d9` pass getRate() as an animation speed, which is scaled by mult again. They now use
+  the stub of section 13, cause 1 (`BladeModeFix`).
+- **Turning in Blade Mode** (issue 4: camera and Raiden turn too fast): `0x00bd5f40` (Raiden), `0x0088fce0` (Sam) and `0x008c2610` (Wolf) read the aim
+  angles `+0x374` / `+0x378`, add `stick * sensitivity * 0.000024` and write them back, every frame. The `FMUL [0.000024]` at `0x00bd603d`,
+  `0x0088fe3e` and `0x008c277a` now uses the constant times mult. `CameraTurnFix` never covered this path. Confirmed in game
+  by the player (2026-12-20).
+- **Walking in Blade Mode:** `0x00be4030` (Raiden) adds `axis * stick * 0.00006 * speed` to the position every frame, once for each axis. `FLD [0.00006]`
+  at `0x00be421f` and `0x00be4295`, and in the DLC copy at `0x00898162` and `0x008981d8`, now loads it times mult. Confirmed in game
+  by the player for Raiden (2026-12-20).
+- **A second pair of angles** (`+0xF4` / `+0xF8`; G: the twist of the upper body): `0x00bd1e0d`, `0x00bcf4e4`, Sam `0x0088c920`, Wolf `0x008bf69f` use
+  `FLD [0.00002]` in the same way. Scaling only these did not slow the Blade Mode turn (played 2026-12-20).
+- **Aiming turns:** 62 `FMUL [0.00125]` sites (stick beyond the dead zone, added to a yaw or pitch). The uses that set a value are left alone.
+- **Cut angle:** `0x00bb608d` (`BladeModeFix`) scales k of the plane ease at `0x00be2b54` and k * k of the smoothed stick length.
+- **Camera states outside section 33:** blend counters `0x00dc4bf4` and `0x00dcfb3d` (behind Raiden in Blade Mode), recentre `0x00dc4ad9`, `0x00dc4af9`,
+  `0x00dd082b`, `0x00dd084b`, ramps `0x00daabfc`, `0x00daac2c`, `0x00dd0652`, `0x00db9c2b`, and the stick step `0x00dd0cbd`.
+- **Smoothed stick camera** `0x00dc73b0`: `v = 0.8 v + 0.2 target; angle += v` per frame. It now uses `0.8^mult` and `mult * (1 - 0.8^mult)`.
+  It is not the camera of codec calls.
+- **Codec calls** (Frida, 2026-12-20, `evidence/re/probes/codec_camera.js`, start of a chapter): camera state `0x016c3f9c`, update `0x00dd0bb0`, which calls
+  `0x00dcfde0`. With the stick held the view turned about 92 deg/s at 60 fps and 88 to 93 deg/s in the fastest seconds at 204 to 224 fps, so the turn
+  itself is right. The move from the play camera to the shoulder is a counter that grows by `0.85 * speed^2 + 0.15` per frame (`0x00dd01b1`, `0x00dd01b7`);
+  both constants are now times mult. Not yet tested in game.
+- **Other camera transitions** with the same kind of counter (add per frame, then clamp to the length): `0x00dc23c6`, `0x00dc4439`, `0x00dc44ff`, `0x00dc4577`,
+  `0x00dc46a9`, `0x00dc4fd8`, `0x00dc772f`, `0x00dc7817`, `0x00dcf7b9`, `0x00dd14ba` (+1) and `0x00dbdfaa`, `0x00dbdfb0` (0.85, 0.15). Not yet tested in game.
+- **Menu text:** the scrambled letters settle by a frame counter (`+0xECC`, 3 frames per letter plus 12), advanced at `0x00cb195c`. It now counts the
+  original UI frames (30 Hz in the game's 30 fps mode), under `CounterFix`. The shown letter is taken from the text itself at
+  `(counter + position) mod length` (`0x00d1ea7c`), so no random numbers are involved.
+- **Menu ramps:** 68 fades and slides by a small constant that are clamped right after (`CounterFix`), and 24 more call sites of the HUD frame
+  counter (section 32). `0x00cef7ca` (exact test for 0x23) and `0x00d26729` stay as they are.
+- A simulation of these rules from 30 to 360 fps gives the 60 fps result at each rate. Signature test passes. In game (player, 2026-12-20): the
+  Sundowner QTE, the main menu, and turning and walking in Blade Mode are right; enemies, aiming and the other states were not reported one by one.
 
 ## Goals (player list, 2026-11-12/13)
 

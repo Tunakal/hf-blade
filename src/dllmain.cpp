@@ -101,6 +101,8 @@ static const uintptr_t VA_RATE_DIV_CALLS[] = {
 // Blade Mode entry (Raiden, Sam, Wolf): world slow-down = getRate() * [player+0x4078]. The slow-rate cascade multiplies
 // by the frame multiplier again, so the world ran at 1/4 of the intended speed at 240 fps. Same stub.
 static const uintptr_t VA_BLADE_ENTRY_CALLS[] = { 0x00BE4E62, 0x0089B265, 0x008CCBA9 };
+// Zandatsu spine (BehaviorDatsu): getRate() is passed as an animation speed, which is scaled by the multiplier again.
+static const uintptr_t VA_DATSU_SPEED_CALLS[] = { 0x00AE41A3, 0x00AE44D9 };
 // Armstrong's final QTE (player actions 0x126, 0x127, 0x129 and Armstrong's side) has the same mistake on a stored copy
 // of the rate: animation speed = 1.0 / [ESI+0x910], set once per step. FDIV dword [ESI+0x910]; ST0 is 1.0 at every site.
 static const uintptr_t VA_STEP_DIV[] = {
@@ -109,6 +111,15 @@ static const uintptr_t VA_STEP_DIV[] = {
 static const uint8_t   kStepDivOrig[] = { 0xD8, 0xB6, 0x10, 0x09, 0x00, 0x00 };
 // The slow-down before each of its cuts, and the time to press Blade Mode, count frames: FSUB dword [0x0163B5E0] (1.0).
 static const uintptr_t VA_QTE_WINDOW[] = { 0x005B403F, 0x005B42C3, 0x005B4A34 };
+// The same window counter [player+0x40A4] in every other Blade Mode prompt (enemies, bosses, DLC characters).
+static const uintptr_t VA_BLADE_WINDOW[] = {
+    0x0041AE7E, 0x00449A23, 0x00467A45, 0x00467D7D, 0x0046F3E5, 0x0046F4A1, 0x00485B8E, 0x00485C21, 0x00485D74,
+    0x00485E19, 0x004A5CBD, 0x004A6198, 0x004A671D, 0x004C8C2D, 0x00520803, 0x005210C0, 0x00548A52, 0x00565943,
+    0x005A2E77, 0x005A8644, 0x005A8C4B, 0x00611EF2, 0x006122C1, 0x00612A5D, 0x0089DEF3, 0x008A01FC, 0x008CFBB8,
+    0x008D4791, 0x00B319FB, 0x00B31E51, 0x00B6601E, 0x00B6644E, 0x00B669AF, 0x00BC787A, 0x00BF03F2, 0x00BF0ABB };
+// One more takes its 1.0 from ST1: FLD [ESI+0x40A4]; FSUB ST, ST(1)
+static const uintptr_t VA_BLADE_WINDOW_ST = 0x0050AA23;
+static const uint8_t   kBladeWindowStOrig[] = { 0xD9, 0x86, 0xA4, 0x40, 0x00, 0x00, 0xD8, 0xE1 };
 static const uintptr_t VA_QTE_WINDOW_CONST = 0x0163B5E0;
 // Armstrong carrying the wreck at the player (Em0700 actions 0x20015, 0x20016): two branches move him by a fixed step per frame.
 static const uintptr_t VA_CARRY_MOVE = 0x005B1FE8, VA_CARRY_MOVE_RESUME = 0x005B2018;   // position += [ESI+0x1720..0x172C]
@@ -233,6 +244,7 @@ extern "C" __declspec(naked) void CamYawHook()
 // using the latest value is accurate to within one frame.
 static void UpdateCounterStep(float mult);   // framecounter.inl
 static void UpdateCamEase();                 // camfollow.inl
+static void UpdateTimeSteps();               // timesteps.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -265,6 +277,7 @@ static void UpdateFrameScalars()
         accSlow -= g_ticksSlow;
     } else { g_ticksSlow = 1; accSlow = 0.0; }
     UpdateCounterStep(mult);
+    UpdateTimeSteps();   // after g_camScale and g_uiScale
 }
 
 extern "C" {
@@ -428,6 +441,26 @@ extern "C" __declspec(naked) void TugPressHook()
     skip:
         pop   eax
         jmp   dword ptr [g_tugPressResume]
+    }
+}
+
+// Sundowner's side counts the frames with a full gauge and needs more than 5. One press fills it for one frame, and the
+// game adds the step of that frame, so at 240 fps it took 4 times the presses. FADD [ESI+0x910] -> FADD [ESI+0x910] / mult.
+static const uintptr_t VA_TUG_FULL = 0x0058F859;
+static const uint8_t   kTugFullOrig[] = { 0xD8, 0x86, 0x10, 0x09, 0x00, 0x00 };
+extern "C" __declspec(naked) void TugFullHook()
+{
+    __asm {
+        fld   dword ptr [esi + 0x910]
+        push  eax
+        mov   eax, dword ptr [g_multPtr]
+        cmp   dword ptr [eax], 0
+        je    skip
+        fdiv  dword ptr [eax]
+    skip:
+        pop   eax
+        faddp st(1), st
+        ret
     }
 }
 
@@ -1384,6 +1417,10 @@ static void InstallQte(const char* ini)
         WriteJmp(VA_TUG_DECAY, &TugDecayHook, sizeof kTugDecayOrig);
         Log("QTE fix: Sundowner shield tug-of-war patched (press /mult, decay x ease).");
     } else Log("QTE fix: Sundowner tug-of-war signature mismatch, skipped.");
+    if (Matches("TugFull", VA_TUG_FULL, kTugFullOrig, sizeof kTugFullOrig)) {
+        WriteCall(VA_TUG_FULL, &TugFullHook, sizeof kTugFullOrig);
+        Log("QTE fix: Sundowner's full-gauge count is per press, not per frame time.");
+    }
     Log("QTE fix applied: %u gauge decays, %u frame counters, ease %d%% of original decay at high fps.",
         (unsigned)_countof(VA_QTE_FSUB), (unsigned)(1 + _countof(VA_QTE_INC94C)), ease);
 }
@@ -1452,6 +1489,59 @@ static void InstallArmstrongCarry()
     Log("Armstrong wreck attack: approach in real time.");
 }
 
+// FLD [ESI+0x40A4]; FSUB 60 Hz ticks of this frame. ST0 (1.0) stays below the result, as after the original.
+extern "C" __declspec(naked) void BladeWindowStHook()
+{
+    __asm {
+        fld   dword ptr [esi + 0x40A4]
+        fsub  dword ptr [g_camScale]
+        ret
+    }
+}
+
+// Blade Mode prompts: the time the slow-down is held and the button is taken, counted in frames by the game.
+static void InstallBladeWindows()
+{
+    const uint32_t one = uint32_t(VA_QTE_WINDOW_CONST + g_delta);
+    const uint32_t step = uint32_t(reinterpret_cast<uintptr_t>(&g_camScale));
+    unsigned n = 0;
+    for (uintptr_t va : VA_BLADE_WINDOW) {
+        const uint8_t* p = At<uint8_t>(va);
+        const uint32_t operand = *reinterpret_cast<const uint32_t*>(p + 2);
+        if (p[0] == 0xD8 && p[1] == 0x25 && operand == one) { WriteBytes(va + 2, &step, sizeof step); ++n; }
+        else Log("Signature mismatch at BladeWindow (0x%08X): %02X %02X %08X", (unsigned)(va + g_delta), p[0], p[1], operand);
+    }
+    if (Matches("BladeWindowSt", VA_BLADE_WINDOW_ST, kBladeWindowStOrig, sizeof kBladeWindowStOrig)) {
+        WriteCall(VA_BLADE_WINDOW_ST, &BladeWindowStHook, sizeof kBladeWindowStOrig);
+        ++n;
+    }
+    Log("Blade Mode prompts: %u of %u windows in real time.", n, (unsigned)_countof(VA_BLADE_WINDOW) + 1);
+}
+
+// Blade Mode cut angle: the plane eases toward the stick by k = [EDI+0x80] per frame, and the smoothed stick length
+// [EDI+0x78] by k * k. Replaces FLD [EDI+0x80]; FMUL ST, ST: leaves the scaled k * k in ST0 and the scaled k in the field.
+static const uintptr_t VA_CUT_EASE = 0x00BB608D;
+static const uint8_t   kCutEaseOrig[] = { 0xD9, 0x87, 0x80, 0x00, 0x00, 0x00, 0xDC, 0xC8 };
+extern "C" float __cdecl CutEase(float* k)
+{
+    const auto ease = [](float x) { return g_camScale == 1.0f || x <= 0.0f || x >= 1.0f ? x : 1.0f - powf(1.0f - x, g_camScale); };
+    const float square = ease(*k * *k);
+    *k = ease(*k);
+    return square;
+}
+extern "C" __declspec(naked) void CutEaseHook()
+{
+    __asm {
+        pushad
+        lea   eax, [edi + 0x80]
+        push  eax
+        call  CutEase
+        add   esp, 4
+        popad
+        ret
+    }
+}
+
 // Makes Blade Mode / synced "unslowed" animations and the slow-mo ramp frame-rate independent.
 static void InstallBlade(const char* ini)
 {
@@ -1467,6 +1557,7 @@ static void InstallBlade(const char* ini)
     };
     for (uintptr_t va : VA_RATE_DIV_CALLS) ok &= callsGetRate("RateDiv", va);
     for (uintptr_t va : VA_BLADE_ENTRY_CALLS) ok &= callsGetRate("BladeEntry", va);
+    for (uintptr_t va : VA_DATSU_SPEED_CALLS) ok &= callsGetRate("DatsuSpeed", va);
     ok &= Matches("LerpWorld", VA_LERP_WORLD, kLerpOrig, sizeof kLerpOrig);
     ok &= Matches("LerpPlayer", VA_LERP_PLAYER, kLerpOrig, sizeof kLerpOrig);
     if (!ok) { Log("Blade Mode fix: signatures do not match. Not applied."); return; }
@@ -1477,12 +1568,18 @@ static void InstallBlade(const char* ini)
     g_lerpPlayerResume = VA_LERP_PLAYER_RESUME + g_delta;
     for (uintptr_t va : VA_RATE_DIV_CALLS) WriteCall(va, &GetRateNoMult, 5);
     for (uintptr_t va : VA_BLADE_ENTRY_CALLS) WriteCall(va, &GetRateNoMult, 5);
+    for (uintptr_t va : VA_DATSU_SPEED_CALLS) WriteCall(va, &GetRateNoMult, 5);
     WriteJmp(VA_LERP_WORLD, &LerpWorldHook, sizeof kLerpOrig);
     WriteJmp(VA_LERP_PLAYER, &LerpPlayerHook, sizeof kLerpOrig);
     Log("Blade Mode fix applied: %u rate-division sites, %u entry slow-downs, 2 slow-mo ramps.",
         (unsigned)_countof(VA_RATE_DIV_CALLS), (unsigned)_countof(VA_BLADE_ENTRY_CALLS));
     InstallArmstrongQte();
     InstallArmstrongCarry();
+    InstallBladeWindows();
+    if (Matches("CutEase", VA_CUT_EASE, kCutEaseOrig, sizeof kCutEaseOrig)) {
+        WriteCall(VA_CUT_EASE, &CutEaseHook, sizeof kCutEaseOrig);
+        Log("Blade Mode: the cut angle follows the stick in real time.");
+    }
 
     unsigned drains = 0;
     for (uintptr_t va : VA_BLADE_DRAIN)
@@ -2546,6 +2643,7 @@ static void InstallCrashGuards()
 #include "framecounter.inl"
 #include "inputwindow.inl"
 #include "camfollow.inl"
+#include "timesteps.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2707,6 +2805,7 @@ static void Install()
     InstallSlowMo(ini);
     InstallInputWindow(ini);
     InstallCamFollow(ini);
+    InstallTimeSteps(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);

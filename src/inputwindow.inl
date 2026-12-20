@@ -37,6 +37,9 @@ extern "C" void __cdecl InputWindowPre(uint8_t* pl)
         0x25B4, 0x25B8, 0x25BC,                                            // caller-side input windows
         0x2570,                                                            // accepted parry, waiting to start (set to 10)
         0x2578,                                                            // attack pressed before the stick (set to 8)
+        0x2574, 0x2580, 0x2584, 0x2588, 0x2598, 0x25A4, 0x25A8, 0x25AC, 0x25B0,   // other action buffers (set to 10)
+        0x2590, 0x2594, 0xE78, 0xE7C,                                      // two-button chords, first press (set to 15)
+        0xE70, 0xE74,                                                      // accepted chords (set to 12)
     };
     for (uint32_t off : kOffsets) {
         int32_t* p = reinterpret_cast<int32_t*>(pl + off);
