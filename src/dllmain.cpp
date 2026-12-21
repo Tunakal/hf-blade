@@ -776,6 +776,37 @@ extern "C" __declspec(naked) void FixedHook()
 // ---------------------------------------------------------------------------
 typedef int (__cdecl* PresentFn)();
 static PresentFn g_present = nullptr;
+
+// The original limiter calls Present with CALL 0xF97F90 at 0xF9807A. Other mods hook that call (Frouk's Mod Loader
+// draws its ImGui menu there and creates its ImGui context on the first call; without it its input code asserts,
+// GitHub issue 5). Our hook replaces the whole limiter, so call through that CALL's current target, read every frame
+// because .asi plugins hook it after our DllMain.
+static const uintptr_t VA_LIMITER_PRESENT_CALL = 0x00F9807A;
+
+static PresentFn PresentTarget()
+{
+    const uint8_t* p = At<uint8_t>(VA_LIMITER_PRESENT_CALL);
+    if (p[0] != 0xE8) return g_present;
+    int32_t rel;
+    memcpy(&rel, p + 1, sizeof rel);
+    const PresentFn f = reinterpret_cast<PresentFn>(reinterpret_cast<uintptr_t>(p) + 5 + rel);
+    static PresentFn logged = nullptr;
+    if (f != g_present && f != logged) {
+        logged = f;
+        HMODULE mod = nullptr;
+        char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(f), &mod) && mod) {
+            char path[MAX_PATH];
+            if (GetModuleFileNameA(mod, path, MAX_PATH)) {
+                const char* s = strrchr(path, '\\');
+                lstrcpynA(name, s ? s + 1 : path, MAX_PATH);
+            }
+        }
+        Log("Present: another mod (%s) hooks the game's present call; calling through it.", name);
+    }
+    return f;
+}
 static LARGE_INTEGER g_freq;
 static int64_t g_deadline = 0;
 
@@ -1112,7 +1143,7 @@ extern "C" void __cdecl LimiterHook()
     ++g_frameNo;
     PhotoDraw();   // photo-mode menu into the back buffer, before the frame is shown
     FrameTimeSample(Now());
-    g_present();
+    PresentTarget()();
     PollToggle();
     PollPreset();
     {   // photo mode input/state, with real-time dt

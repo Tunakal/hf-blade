@@ -1345,6 +1345,24 @@ restart it loaded. It happened on the first try every time. The mod's log showed
   while anything is kept, all kept cuts and bodies are let go (they then disappear as in the original game) and the log says so. Confirmed in game 2026-12-21: the log said "released 16 kept cut(s) and 8 kept body(ies)" and the area loaded on the first try.
 - Probe: `evidence/re/probes/room_probe.js` (Neon's, read-only, not run). Report `agy-review/issue-05-missing-area.neon.report.md`.
 
+## 38. Other mods that hook the game's Present call (GitHub issue 5, 2026-12-21)
+
+Reported by a player: with Ultimate ASI Loader and Frouk's Mod Loader (Nexus mod 650, v3.5), the game stops with a C runtime assert from
+`MGRModLoader.asi`: `GImGui != 0 && "No current context..."` (Dear ImGui `GetIO()`).
+- **Mechanism (O; Mod Loader's call stack captured with Frida):** the original limiter `0x00f98070` calls the Present wrapper with `CALL 0x00f97f90`
+  at `0x00f9807a`. Mod Loader redirects that call to draw its menu and creates its ImGui context on the first call. Our limiter replacement jumped over
+  the whole function and called `0x00f97f90` directly, so Mod Loader never drew, never made the context, and its per-tick input code (its hook at
+  `0x00a526a2`) called `GetIO()` and asserted. Without HF Blade it starts normally.
+- **Patch:** `LimiterHook` now calls the current target of the `CALL` at `0x00f9807a`, read every frame because `.asi` plugins load after our
+  `DllMain`. If the byte there is not `E8` it calls `0x00f97f90` as before. When the target is another module, the log says once
+  "Present: another mod (NAME) hooks the game's present call; calling through it."
+- Confirmed in game 2026-12-21 with Ultimate ASI Loader 10.1.4 installed as `winmm.dll` and Mod Loader 3.5 (with no mods inside): no assert,
+  the log line names `MGRModLoader.asi`, the frame limiter still works. Not tested: Mod Loader's Alt+F2 menu, which did not open in our test even
+  without HF Blade.
+- Install note: Ultimate ASI Loader must not be named `dinput8.dll` (that is HF Blade). The game imports `WINMM.dll` and `XINPUT1_3.dll`, so either name
+  works. The Mod Loader zip ships its own `dinput8.dll` (Ultimate ASI Loader 9.7.2) and says to overwrite, which removes HF Blade.
+- Probe: `evidence/re/probes/frida_msgbox_stack.js` (call stack of any message box).
+
 ## Goals (player list, 2026-11-12/13)
 
 Done or mostly done: resolution and wide screen, quick boss-weapon switch, up to 360 Hz, photo mode.
