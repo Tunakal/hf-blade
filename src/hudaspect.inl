@@ -138,10 +138,76 @@ static void InstallLogoAspect()
     Log("Logos: the start-up logos keep 16:9.");
 }
 
+// The red low-health layer (cDamageDispBase, and its prologue twin) is a UI layout of its own: red strips down both sides.
+// Its draw method only queues the quads, so they are marked there: +0x120 (the matrix mode loaded last) starts at -1 in
+// every new quad, and the renderer overwrites it when it loads the matrix. See docs/RESEARCH.md section 26e.
+static const uintptr_t VA_LAYOUT_DRAW = 0x00CCA890;                                       // thiscall (int), RET 4
+static const uintptr_t VA_TINT_DRAW_SLOT[] = { 0x016B8EA0, 0x016B8EE4 };                  // vtable + 0x0C of the two classes
+static const uintptr_t VA_UI_ENQUEUE = 0x00A30800, VA_UI_ENQUEUE_RESUME = 0x00A30805;     // thiscall (object, layer, order)
+static const uint8_t   kUiEnqueueOrig[] = { 0x53, 0x8B, 0x5C, 0x24, 0x08 };               // PUSH EBX; MOV EBX,[ESP+8]
+static const uintptr_t VA_UI_QUAD_RENDER = 0x00CCBA80;                                    // vtable slot 1 of every quad class
+static const uint32_t  kFullScreenQuad = 0xFFFFFF16;
+extern "C" {
+    volatile LONG g_tintDraws = 0;          // draw methods of the layer running now; the UI is drawn by several worker threads
+    uintptr_t g_uiEnqueueResume = 0;
+}
+
+static DWORD g_tintTls = TLS_OUT_OF_INDEXES;   // non-null in a thread that is inside the layer's draw method
+
+extern "C" void __cdecl MarkTintQuad(uint8_t* quad)
+{
+    if (!quad || !TlsGetValue(g_tintTls)) return;
+    if ((*reinterpret_cast<const uintptr_t* const*>(quad))[1] != VA_UI_QUAD_RENDER + g_delta) return;   // text has other fields there
+    *reinterpret_cast<uint32_t*>(quad + 0x120) = kFullScreenQuad;
+    static bool logged = false;
+    if (!logged) { logged = true; Log("HUD aspect: the red low-health layer covers the whole screen."); }
+}
+
+extern "C" __declspec(naked) void UiEnqueueHook()
+{
+    __asm {
+        cmp   dword ptr [g_tintDraws], 0
+        je    plain
+        pushad
+        push  dword ptr [esp + 0x24]        // object: above PUSHAD (0x20) and the return address
+        call  MarkTintQuad
+        add   esp, 4
+        popad
+    plain:
+        push  ebx
+        mov   ebx, dword ptr [esp + 8]
+        jmp   dword ptr [g_uiEnqueueResume]
+    }
+}
+
+static int __fastcall TintDraw(void* self, void*, int arg)
+{
+    typedef int(__thiscall* Fn)(void*, int);
+    TlsSetValue(g_tintTls, self);
+    InterlockedIncrement(&g_tintDraws);
+    const int r = reinterpret_cast<Fn>(VA_LAYOUT_DRAW + g_delta)(self, arg);
+    InterlockedDecrement(&g_tintDraws);
+    TlsSetValue(g_tintTls, nullptr);
+    return r;
+}
+
+static void InstallTintAspect()
+{
+    bool ok = Matches("UiEnqueue", VA_UI_ENQUEUE, kUiEnqueueOrig, sizeof kUiEnqueueOrig);
+    for (uintptr_t va : VA_TINT_DRAW_SLOT) ok = ok && *At<uintptr_t>(va) == VA_LAYOUT_DRAW + g_delta;
+    if (!ok) { Log("HUD aspect: red low-health layer not matched, it stays in the 16:9 area."); return; }
+    g_tintTls = TlsAlloc();
+    if (g_tintTls == TLS_OUT_OF_INDEXES) return;
+    g_uiEnqueueResume = VA_UI_ENQUEUE_RESUME + g_delta;
+    WriteJmp(VA_UI_ENQUEUE, &UiEnqueueHook, sizeof kUiEnqueueOrig);
+    const uintptr_t draw = reinterpret_cast<uintptr_t>(&TintDraw);
+    for (uintptr_t va : VA_TINT_DRAW_SLOT) WriteBytes(va, &draw, sizeof draw);
+}
+
 extern "C" uintptr_t __cdecl UiQuadMatrix(const uint8_t* quad, int which)
 {
     const int kind = *reinterpret_cast<const int*>(quad + 0x0C);
-    bool full = kind == 1 || kind == 3 || kind == 4;
+    bool full = kind == 1 || kind == 3 || kind == 4 || *reinterpret_cast<const uint32_t*>(quad + 0x120) == kFullScreenQuad;
     if (!full && which == 2 && !(g_logoObj && *g_logoObj)) {
         const float x = *reinterpret_cast<const float*>(quad + 0x50), y = *reinterpret_cast<const float*>(quad + 0x54);
         full = fabsf(x) < 3.0f && fabsf(y) < 3.0f;
@@ -262,5 +328,6 @@ static void InstallHudAspect(const char* ini)
     WriteJmp(VA_UI_QUAD_PUSH[0], &UiQuad3dHook, 7);
     WriteJmp(VA_UI_QUAD_PUSH[1], &UiQuadFlagHook, 7);
     WriteJmp(VA_UI_QUAD_PUSH[2], &UiQuad2dHook, 7);
+    InstallTintAspect();
     Log("HUD aspect: the UI keeps its 16:9 proportions (%u marker calls).", (unsigned)_countof(VA_WTS_UI_CALLS));
 }

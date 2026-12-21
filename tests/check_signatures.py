@@ -98,7 +98,8 @@ FULLSCREEN = (("FsRefreshInit", 0xF982C8, "C705", 0x1F20618, "3C000000"), ("FsIn
               ("FsRefreshPick1", 0xF9B7C5, "A3", 0x1F20618, ""), ("FsRefreshPick2", 0xF9B876, "890D", 0x1F20618, ""),
               ("PhotoMouse", 0xDD97E7, "C705", 0x1DD07F8, "01000000C3"))   # last one: photo-mode mouse poll tail
 RATE_CALLS = (0x5CC9B8, 0x5CD009, 0x5CD063, 0x5CD1DE, 0x5CD35E, 0x5CD4DF, 0x5CD64E, 0x5CD7CE, 0x5CDDE8,
-              0x5CDF77, 0x5CE193, 0x5CE67E, 0x5CE7FE, 0x5CE97D, 0x5CEBFD, 0x8CE295, 0xAE44C7)
+              0x5CDF77, 0x5CE193, 0x5CE67E, 0x5CE7FE, 0x5CE97D, 0x5CEBFD, 0x8CE295, 0xAE44C7,
+              0xBE4E62, 0x89B265, 0x8CCBA9, 0xAE41A3, 0xAE44D9)   # last five: Blade Mode entry, zandatsu spine
 CORPSE_CALLS = {0x940417: 0x5D8210, 0x5DDD26: 0x9FDDE0, 0x5DE049: 0x9FDDE0, 0x5DE6F2: 0x9FDDE0, 0x5E6831: 0x9FDDE0,
                 0x93EE1C: 0x9FDDE0, 0xB3479F: 0x940450, 0xA54607: 0x943660,   # debris deletes, vanish, manager update
                 0xB3F668: 0xB346D0, 0xB3F8C7: 0xB346D0, 0xB3F9B8: 0xB346D0, 0xB35ABA: 0xB346D0,
@@ -120,10 +121,72 @@ SITES.update({"StepDiv%d" % i: (va, bytes.fromhex("D8B610090000")) for i, va in
               enumerate((0x5ACFC6, 0x5ACFE7, 0x5B3F49, 0x5B3F69, 0x5B41CD, 0x5B41ED, 0x5B48FF, 0x5BB10C, 0x5BB12B,
                          0x5BB427, 0x5BB446, 0x5BB954, 0x5BB973, 0x5BC0C4, 0x5BC106))})
 RELOCATED.update({"QteWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enumerate((0x5B403F, 0x5B42C3, 0x5B4A34))})
+RELOCATED.update({"BladeWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enumerate((
+    0x41AE7E, 0x449A23, 0x467A45, 0x467D7D, 0x46F3E5, 0x46F4A1, 0x485B8E, 0x485C21, 0x485D74, 0x485E19, 0x4A5CBD, 0x4A6198,
+    0x4A671D, 0x4C8C2D, 0x520803, 0x5210C0, 0x548A52, 0x565943, 0x5A2E77, 0x5A8644, 0x5A8C4B, 0x611EF2, 0x6122C1, 0x612A5D,
+    0x89DEF3, 0x8A01FC, 0x8CFBB8, 0x8D4791, 0xB319FB, 0xB31E51, 0xB6601E, 0xB6644E, 0xB669AF, 0xBC787A, 0xBF03F2, 0xBF0ABB))})
+SITES.update({"TugFull": (0x58F859, bytes.fromhex("D88610090000")), "TextScramble": (0xCB195C, bytes.fromhex("019ECC0E0000")),
+              "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8"))})
+SITES["BladeWindowSt"] = (0x50AA23, bytes.fromhex("D986A4400000D8E1"))
+
+# Follow camera (camfollow.inl): FMUL dword [k], the tables are read from that file
+def _cam_ease():
+    import os, re
+    f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "camfollow.inl")
+    s = open(f, encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ (0x0163[0-9A-F]{4}), ", s)]
+    return [(int(va, 16), consts[int(i)]) for va, i in re.findall(r"\{ (0x00DA[0-9A-F]{4}), (\d) \}", s)]
+CAM_EASE = _cam_ease()
+assert len(CAM_EASE) == 33
+RELOCATED.update({"CamEase%d" % i: (va, k, 0x0D) for i, (va, k) in enumerate(CAM_EASE)})
+
+# Enemy timers (timesteps.inl): FSUB / FADD / FMUL dword [constant], the tables are read from that file
+def _time_steps():
+    import os, re
+    f = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "timesteps.inl")
+    s = open(f, encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ (0x01[0-9A-F]{6}), [-0-9.e]+f, k[A-Z]", s)]
+    return [(int(va, 16), consts[int(i)], int(m, 16)) for va, m, i in re.findall(r"\{ (0x00[0-9A-F]{6}), 0xD8, (0x[0-9A-F]{2}), (\d+) \}", s)]
+TIME_STEPS = _time_steps()
+assert len(TIME_STEPS) > 100
+RELOCATED.update({"TimeStep%d" % i: t for i, t in enumerate(TIME_STEPS)})
+def _look_steps():
+    import os, re
+    s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "timesteps.inl"), encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ (0x01[0-9A-F]{6}), [-0-9.e]+f, k[A-Z]", s)]
+    return [(int(v, 16), consts[int(i)]) for v, i in re.findall(r"\{ (0x00[0-9A-F]{6}), 0xD9, 0x05, (\d+) \}", s)]
+LOOK_STEPS = _look_steps()   # FLD dword [constant]: turning and walking in Blade Mode
+assert len(LOOK_STEPS) >= 2
+
+# Whole-number counters (intcounters.inl): MOV [ESI+off], EAX / INC [ESI+off] / ADD [ESI+off], -3, read from that file
+def _int_counters():
+    import os, re
+    s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
+    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([012]), &", s)]
+INT_COUNTERS = _int_counters()
+assert len(INT_COUNTERS) == 32
+SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
+              for i, (v, o, k) in enumerate(INT_COUNTERS)})
+
+# Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI|EDI+off], EAX, read from that file
+def _ui_counters():
+    import os, re
+    s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "uicounters.inl"), encoding="utf-8").read()
+    return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
+            re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
+UI_COUNTERS = _ui_counters()
+assert len(UI_COUNTERS) == 19
+SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
+
+# Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
+SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
 
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
 CARRY_SLOW = (0x5B2779, 0x01643120)
+# The red low-health layer: the UI draw queue, and the draw method in the vtables of its two classes
+SITES["UiEnqueue"] = (0xA30800, bytes.fromhex("538B5C2408"))
+TINT_DRAW_SLOTS = (0x16B8EA0, 0x16B8EE4)
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
@@ -180,9 +243,14 @@ try:
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
+    for va, k in LOOK_STEPS:
+        got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
+        print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
     got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)
     want = bytes([0xD9, 0x05]) + struct.pack("<I", (CARRY_SLOW[1] + delta) & 0xFFFFFFFF)
     print("CarrySlow %s %s" % (got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
+    tint = [struct.unpack("<I", read(pi.hProcess, va + delta, 4))[0] - delta for va in TINT_DRAW_SLOTS]
+    print("TintDraw %s %s" % (" ".join("%08X" % v for v in tint), "OK" if tint == [0xCCA890] * 2 else "MISMATCH")); ok &= tint == [0xCCA890] * 2
     good_calls = 0
     for va in RATE_CALLS:
         c = read(pi.hProcess, va + delta, 5)

@@ -13,9 +13,12 @@ static uint32_t g_counterAllow[64];   // game VAs of CALL instructions that use 
 static const uint32_t kCounterSites[] = {
     0xD38D02, 0xD38E9C, 0xD38ED8, 0xD38F98, 0xD3900E,   // combat results: about 5 s of waits, 10 s at 30 fps
     0xD3F29E, 0xD3F498, 0xD3241E, 0xD3250F, 0xD3259C, 0xD2B68E, 0xD2B71A, 0xD2B82E, 0xD2631D, 0xD263D8, 0xD26426, 0xD264EB,
+    0x99355B, 0x993646, 0x99495C, 0x9BCA18, 0x9BCAB2, 0xCFF8E0, 0xD147B4, 0xD14806, 0xD14965, 0xD14A66, 0xD14AC4, 0xD22CED,
+    0xD24125, 0xD24AE2, 0xD24B9D, 0xD24D39, 0xD32669, 0xD3C9A5, 0xD3CA3E, 0xD3CB1E, 0xD3CBC2, 0xD3CC52, 0xD3CDAA, 0xD40EC8,   // read 2026-12-20: return value only
     0xD06D8D, 0xD06E01, 0xD06EFA, 0xD4289A, 0xD429CD, 0xD42A27, 0xD42AE3, 0xCFE38F, 0xCFE44A, 0xCFE49C,   // other HUD waits
 };
 static int g_counterFix = 0;
+static float g_uiScale = 1.0f;            // original UI frames in this frame, for fades and slides (timesteps.inl)
 static float g_logoStep = 1.0f / 60.0f;   // seconds of this frame, for the logos
 static int g_counterAllowN = 0;
 extern "C" { volatile int32_t g_counterStep = 1; volatile int32_t g_fixedPathUsed = 0; }
@@ -31,13 +34,31 @@ static void UpdateCounterStep(float mult)
     static double acc = 0.0;
     const bool fixed = g_fixedPathUsed != 0;
     g_fixedPathUsed = 0;
-    if (!g_hfrOn || !(mult > 0.0f)) { g_counterStep = 1; acc = 0.0; g_logoStep = 1.0f / 60.0f; return; }
+    if (!g_hfrOn || !(mult > 0.0f)) { g_counterStep = 1; acc = 0.0; g_uiScale = 1.0f; g_logoStep = 1.0f / 60.0f; return; }
     acc += (*At<int>(VA_RATE_MODE) == 1 && !fixed) ? double(mult) * 0.5 : double(mult);
+    const bool half = *At<int>(VA_RATE_MODE) == 1 && !fixed;
+    const float ui = half ? mult * 0.5f : mult, uiCap = half || fixed ? 1.0f : g_multCap;
+    g_uiScale = ui < uiCap ? ui : (uiCap > 1.5f ? 2.0f : 1.0f);
     int step = int(acc);
     acc -= step;
     g_counterStep = step < 0 ? 0 : step > 2 ? 2 : step;
     const float sec = fixed ? mult / 30.0f : mult / 60.0f;   // the fixed path's multiplier is in 30 Hz units
     g_logoStep = sec > 0.1f ? 0.1f : sec;
+}
+
+// Scrambled text (titles, menu entries, chapter names): each letter settles after a number of frames counted at [ESI+0xECC].
+// ADD [ESI+0xECC], EBX (EBX = 1) -> the original UI frames of this frame. The game sets the flags again right after.
+static const uintptr_t VA_TEXT_SCRAMBLE = 0x00CB195C;
+static const uint8_t kTextScrambleOrig[] = { 0x01, 0x9E, 0xCC, 0x0E, 0x00, 0x00 };
+extern "C" __declspec(naked) void TextScrambleHook()
+{
+    __asm {
+        push  eax
+        mov   eax, dword ptr [g_counterStep]
+        add   dword ptr [esi + 0xECC], eax
+        pop   eax
+        ret
+    }
 }
 
 extern "C" int __cdecl FrameCounterImpl(int* count, int limit, uintptr_t ret)
@@ -157,6 +178,10 @@ static void InstallFrameCounter(const char* ini)
     if (g_counterFix) {
         for (uint32_t v : kCounterSites) g_counterAllow[g_counterAllowN++] = v;
         if (!g_logosSkipped) InstallLogoTiming();
+        if (Matches("TextScramble", VA_TEXT_SCRAMBLE, kTextScrambleOrig, sizeof kTextScrambleOrig)) {
+            WriteCall(VA_TEXT_SCRAMBLE, &TextScrambleHook, sizeof kTextScrambleOrig);
+            Log("Menu text: letters settle in real time.");
+        }
     }
     g_logCounters = GetPrivateProfileIntA("General", "LogCounters", 0, ini);
     char list[256] = "";

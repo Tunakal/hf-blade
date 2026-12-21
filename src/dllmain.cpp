@@ -98,6 +98,11 @@ static const uintptr_t VA_GET_RATE = 0x00E049B0;   // thiscall, no stack args, r
 static const uintptr_t VA_RATE_DIV_CALLS[] = {
     0x005CC9B8, 0x005CD009, 0x005CD063, 0x005CD1DE, 0x005CD35E, 0x005CD4DF, 0x005CD64E, 0x005CD7CE, 0x005CDDE8,
     0x005CDF77, 0x005CE193, 0x005CE67E, 0x005CE7FE, 0x005CE97D, 0x005CEBFD, 0x008CE295, 0x00AE44C7 };
+// Blade Mode entry (Raiden, Sam, Wolf): world slow-down = getRate() * [player+0x4078]. The slow-rate cascade multiplies
+// by the frame multiplier again, so the world ran at 1/4 of the intended speed at 240 fps. Same stub.
+static const uintptr_t VA_BLADE_ENTRY_CALLS[] = { 0x00BE4E62, 0x0089B265, 0x008CCBA9 };
+// Zandatsu spine (BehaviorDatsu): getRate() is passed as an animation speed, which is scaled by the multiplier again.
+static const uintptr_t VA_DATSU_SPEED_CALLS[] = { 0x00AE41A3, 0x00AE44D9 };
 // Armstrong's final QTE (player actions 0x126, 0x127, 0x129 and Armstrong's side) has the same mistake on a stored copy
 // of the rate: animation speed = 1.0 / [ESI+0x910], set once per step. FDIV dword [ESI+0x910]; ST0 is 1.0 at every site.
 static const uintptr_t VA_STEP_DIV[] = {
@@ -106,6 +111,15 @@ static const uintptr_t VA_STEP_DIV[] = {
 static const uint8_t   kStepDivOrig[] = { 0xD8, 0xB6, 0x10, 0x09, 0x00, 0x00 };
 // The slow-down before each of its cuts, and the time to press Blade Mode, count frames: FSUB dword [0x0163B5E0] (1.0).
 static const uintptr_t VA_QTE_WINDOW[] = { 0x005B403F, 0x005B42C3, 0x005B4A34 };
+// The same window counter [player+0x40A4] in every other Blade Mode prompt (enemies, bosses, DLC characters).
+static const uintptr_t VA_BLADE_WINDOW[] = {
+    0x0041AE7E, 0x00449A23, 0x00467A45, 0x00467D7D, 0x0046F3E5, 0x0046F4A1, 0x00485B8E, 0x00485C21, 0x00485D74,
+    0x00485E19, 0x004A5CBD, 0x004A6198, 0x004A671D, 0x004C8C2D, 0x00520803, 0x005210C0, 0x00548A52, 0x00565943,
+    0x005A2E77, 0x005A8644, 0x005A8C4B, 0x00611EF2, 0x006122C1, 0x00612A5D, 0x0089DEF3, 0x008A01FC, 0x008CFBB8,
+    0x008D4791, 0x00B319FB, 0x00B31E51, 0x00B6601E, 0x00B6644E, 0x00B669AF, 0x00BC787A, 0x00BF03F2, 0x00BF0ABB };
+// One more takes its 1.0 from ST1: FLD [ESI+0x40A4]; FSUB ST, ST(1)
+static const uintptr_t VA_BLADE_WINDOW_ST = 0x0050AA23;
+static const uint8_t   kBladeWindowStOrig[] = { 0xD9, 0x86, 0xA4, 0x40, 0x00, 0x00, 0xD8, 0xE1 };
 static const uintptr_t VA_QTE_WINDOW_CONST = 0x0163B5E0;
 // Armstrong carrying the wreck at the player (Em0700 actions 0x20015, 0x20016): two branches move him by a fixed step per frame.
 static const uintptr_t VA_CARRY_MOVE = 0x005B1FE8, VA_CARRY_MOVE_RESUME = 0x005B2018;   // position += [ESI+0x1720..0x172C]
@@ -229,6 +243,8 @@ extern "C" __declspec(naked) void CamYawHook()
 // Called once per frame. The game computes the multiplier at the start of the next frame;
 // using the latest value is accurate to within one frame.
 static void UpdateCounterStep(float mult);   // framecounter.inl
+static void UpdateCamEase();                 // camfollow.inl
+static void UpdateTimeSteps();               // timesteps.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -241,6 +257,7 @@ static void UpdateFrameScalars()
     const bool scale = g_hfrOn && mult > 0.0f && mult < g_multCap;
     g_camScale = scale ? mult : 1.0f;
     g_carrySlow = 0.024f * g_camScale;
+    UpdateCamEase();
     g_qteDecay = 0.01f * mult * ease;
     g_viewerStep = 0.0872665f * (mult > 0.0f ? mult : 1.0f);
     acc += mult;
@@ -260,6 +277,7 @@ static void UpdateFrameScalars()
         accSlow -= g_ticksSlow;
     } else { g_ticksSlow = 1; accSlow = 0.0; }
     UpdateCounterStep(mult);
+    UpdateTimeSteps();   // after g_camScale and g_uiScale
 }
 
 extern "C" {
@@ -423,6 +441,26 @@ extern "C" __declspec(naked) void TugPressHook()
     skip:
         pop   eax
         jmp   dword ptr [g_tugPressResume]
+    }
+}
+
+// Sundowner's side counts the frames with a full gauge and needs more than 5. One press fills it for one frame, and the
+// game adds the step of that frame, so at 240 fps it took 4 times the presses. FADD [ESI+0x910] -> FADD [ESI+0x910] / mult.
+static const uintptr_t VA_TUG_FULL = 0x0058F859;
+static const uint8_t   kTugFullOrig[] = { 0xD8, 0x86, 0x10, 0x09, 0x00, 0x00 };
+extern "C" __declspec(naked) void TugFullHook()
+{
+    __asm {
+        fld   dword ptr [esi + 0x910]
+        push  eax
+        mov   eax, dword ptr [g_multPtr]
+        cmp   dword ptr [eax], 0
+        je    skip
+        fdiv  dword ptr [eax]
+    skip:
+        pop   eax
+        faddp st(1), st
+        ret
     }
 }
 
@@ -738,6 +776,37 @@ extern "C" __declspec(naked) void FixedHook()
 // ---------------------------------------------------------------------------
 typedef int (__cdecl* PresentFn)();
 static PresentFn g_present = nullptr;
+
+// The original limiter calls Present with CALL 0xF97F90 at 0xF9807A. Other mods hook that call (Frouk's Mod Loader
+// draws its ImGui menu there and creates its ImGui context on the first call; without it its input code asserts,
+// GitHub issue 5). Our hook replaces the whole limiter, so call through that CALL's current target, read every frame
+// because .asi plugins hook it after our DllMain.
+static const uintptr_t VA_LIMITER_PRESENT_CALL = 0x00F9807A;
+
+static PresentFn PresentTarget()
+{
+    const uint8_t* p = At<uint8_t>(VA_LIMITER_PRESENT_CALL);
+    if (p[0] != 0xE8) return g_present;
+    int32_t rel;
+    memcpy(&rel, p + 1, sizeof rel);
+    const PresentFn f = reinterpret_cast<PresentFn>(reinterpret_cast<uintptr_t>(p) + 5 + rel);
+    static PresentFn logged = nullptr;
+    if (f != g_present && f != logged) {
+        logged = f;
+        HMODULE mod = nullptr;
+        char name[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(f), &mod) && mod) {
+            char path[MAX_PATH];
+            if (GetModuleFileNameA(mod, path, MAX_PATH)) {
+                const char* s = strrchr(path, '\\');
+                lstrcpynA(name, s ? s + 1 : path, MAX_PATH);
+            }
+        }
+        Log("Present: another mod (%s) hooks the game's present call; calling through it.", name);
+    }
+    return f;
+}
 static LARGE_INTEGER g_freq;
 static int64_t g_deadline = 0;
 
@@ -1074,7 +1143,7 @@ extern "C" void __cdecl LimiterHook()
     ++g_frameNo;
     PhotoDraw();   // photo-mode menu into the back buffer, before the frame is shown
     FrameTimeSample(Now());
-    g_present();
+    PresentTarget()();
     PollToggle();
     PollPreset();
     {   // photo mode input/state, with real-time dt
@@ -1379,6 +1448,10 @@ static void InstallQte(const char* ini)
         WriteJmp(VA_TUG_DECAY, &TugDecayHook, sizeof kTugDecayOrig);
         Log("QTE fix: Sundowner shield tug-of-war patched (press /mult, decay x ease).");
     } else Log("QTE fix: Sundowner tug-of-war signature mismatch, skipped.");
+    if (Matches("TugFull", VA_TUG_FULL, kTugFullOrig, sizeof kTugFullOrig)) {
+        WriteCall(VA_TUG_FULL, &TugFullHook, sizeof kTugFullOrig);
+        Log("QTE fix: Sundowner's full-gauge count is per press, not per frame time.");
+    }
     Log("QTE fix applied: %u gauge decays, %u frame counters, ease %d%% of original decay at high fps.",
         (unsigned)_countof(VA_QTE_FSUB), (unsigned)(1 + _countof(VA_QTE_INC94C)), ease);
 }
@@ -1447,20 +1520,75 @@ static void InstallArmstrongCarry()
     Log("Armstrong wreck attack: approach in real time.");
 }
 
+// FLD [ESI+0x40A4]; FSUB 60 Hz ticks of this frame. ST0 (1.0) stays below the result, as after the original.
+extern "C" __declspec(naked) void BladeWindowStHook()
+{
+    __asm {
+        fld   dword ptr [esi + 0x40A4]
+        fsub  dword ptr [g_camScale]
+        ret
+    }
+}
+
+// Blade Mode prompts: the time the slow-down is held and the button is taken, counted in frames by the game.
+static void InstallBladeWindows()
+{
+    const uint32_t one = uint32_t(VA_QTE_WINDOW_CONST + g_delta);
+    const uint32_t step = uint32_t(reinterpret_cast<uintptr_t>(&g_camScale));
+    unsigned n = 0;
+    for (uintptr_t va : VA_BLADE_WINDOW) {
+        const uint8_t* p = At<uint8_t>(va);
+        const uint32_t operand = *reinterpret_cast<const uint32_t*>(p + 2);
+        if (p[0] == 0xD8 && p[1] == 0x25 && operand == one) { WriteBytes(va + 2, &step, sizeof step); ++n; }
+        else Log("Signature mismatch at BladeWindow (0x%08X): %02X %02X %08X", (unsigned)(va + g_delta), p[0], p[1], operand);
+    }
+    if (Matches("BladeWindowSt", VA_BLADE_WINDOW_ST, kBladeWindowStOrig, sizeof kBladeWindowStOrig)) {
+        WriteCall(VA_BLADE_WINDOW_ST, &BladeWindowStHook, sizeof kBladeWindowStOrig);
+        ++n;
+    }
+    Log("Blade Mode prompts: %u of %u windows in real time.", n, (unsigned)_countof(VA_BLADE_WINDOW) + 1);
+}
+
+// Blade Mode cut angle: the plane eases toward the stick by k = [EDI+0x80] per frame, and the smoothed stick length
+// [EDI+0x78] by k * k. Replaces FLD [EDI+0x80]; FMUL ST, ST: leaves the scaled k * k in ST0 and the scaled k in the field.
+static const uintptr_t VA_CUT_EASE = 0x00BB608D;
+static const uint8_t   kCutEaseOrig[] = { 0xD9, 0x87, 0x80, 0x00, 0x00, 0x00, 0xDC, 0xC8 };
+extern "C" float __cdecl CutEase(float* k)
+{
+    const auto ease = [](float x) { return g_camScale == 1.0f || x <= 0.0f || x >= 1.0f ? x : 1.0f - powf(1.0f - x, g_camScale); };
+    const float square = ease(*k * *k);
+    *k = ease(*k);
+    return square;
+}
+extern "C" __declspec(naked) void CutEaseHook()
+{
+    __asm {
+        pushad
+        lea   eax, [edi + 0x80]
+        push  eax
+        call  CutEase
+        add   esp, 4
+        popad
+        ret
+    }
+}
+
 // Makes Blade Mode / synced "unslowed" animations and the slow-mo ramp frame-rate independent.
 static void InstallBlade(const char* ini)
 {
     if (!GetPrivateProfileIntA("Fixes", "BladeModeFix", 1, ini)) { Log("Blade Mode fix disabled (BladeModeFix=0)."); return; }
 
     bool ok = true;
-    for (uintptr_t va : VA_RATE_DIV_CALLS) {
+    const auto callsGetRate = [](const char* name, uintptr_t va) {
         const uint8_t* p = At<uint8_t>(va);
         const uintptr_t target = va + g_delta + 5 + *reinterpret_cast<const int32_t*>(p + 1);
-        if (p[0] != 0xE8 || target != VA_GET_RATE + g_delta) {
-            Log("Signature mismatch at RateDiv (0x%08X): %02X -> 0x%08X", (unsigned)(va + g_delta), p[0], (unsigned)target);
-            ok = false;
-        }
-    }
+        if (p[0] == 0xE8 && target == VA_GET_RATE + g_delta) return true;
+        Log("Signature mismatch at %s (0x%08X): %02X -> 0x%08X", name, (unsigned)(va + g_delta), p[0], (unsigned)target);
+        return false;
+    };
+    for (uintptr_t va : VA_RATE_DIV_CALLS) ok &= callsGetRate("RateDiv", va);
+    for (uintptr_t va : VA_BLADE_ENTRY_CALLS) ok &= callsGetRate("BladeEntry", va);
+    for (uintptr_t va : VA_DATSU_SPEED_CALLS) ok &= callsGetRate("DatsuSpeed", va);
     ok &= Matches("LerpWorld", VA_LERP_WORLD, kLerpOrig, sizeof kLerpOrig);
     ok &= Matches("LerpPlayer", VA_LERP_PLAYER, kLerpOrig, sizeof kLerpOrig);
     if (!ok) { Log("Blade Mode fix: signatures do not match. Not applied."); return; }
@@ -1470,11 +1598,19 @@ static void InstallBlade(const char* ini)
     g_lerpWorldResume = VA_LERP_WORLD_RESUME + g_delta;
     g_lerpPlayerResume = VA_LERP_PLAYER_RESUME + g_delta;
     for (uintptr_t va : VA_RATE_DIV_CALLS) WriteCall(va, &GetRateNoMult, 5);
+    for (uintptr_t va : VA_BLADE_ENTRY_CALLS) WriteCall(va, &GetRateNoMult, 5);
+    for (uintptr_t va : VA_DATSU_SPEED_CALLS) WriteCall(va, &GetRateNoMult, 5);
     WriteJmp(VA_LERP_WORLD, &LerpWorldHook, sizeof kLerpOrig);
     WriteJmp(VA_LERP_PLAYER, &LerpPlayerHook, sizeof kLerpOrig);
-    Log("Blade Mode fix applied: %u rate-division sites, 2 slow-mo ramps.", (unsigned)_countof(VA_RATE_DIV_CALLS));
+    Log("Blade Mode fix applied: %u rate-division sites, %u entry slow-downs, 2 slow-mo ramps.",
+        (unsigned)_countof(VA_RATE_DIV_CALLS), (unsigned)_countof(VA_BLADE_ENTRY_CALLS));
     InstallArmstrongQte();
     InstallArmstrongCarry();
+    InstallBladeWindows();
+    if (Matches("CutEase", VA_CUT_EASE, kCutEaseOrig, sizeof kCutEaseOrig)) {
+        WriteCall(VA_CUT_EASE, &CutEaseHook, sizeof kCutEaseOrig);
+        Log("Blade Mode: the cut angle follows the stick in real time.");
+    }
 
     unsigned drains = 0;
     for (uintptr_t va : VA_BLADE_DRAIN)
@@ -1987,11 +2123,15 @@ static const struct { uintptr_t va, target; } kDebrisDeletes[] = {
     { 0x005DE6F2, VA_OBJ_DELETE }, { 0x005E6831, VA_OBJ_DELETE }, { 0x0093EE1C, VA_OBJ_DELETE },
 };
 extern "C" { uintptr_t g_objDelete = 0; }
+// DebrisManager +0x898: the game wants every piece gone in this update, because a heap of the cutting system is nearly
+// full (0xd8c1d0) or a scene needs it. Kept pieces go too, as in the original game.
+static const uintptr_t VA_DEBRIS_CLEAR_ALL = 0x01B372F8;
 extern "C" int __cdecl DebrisKeepPiece(uint8_t* piece)
 {
     static int skipped = 0;
     static int64_t lastLog = 0;
     DebrisGuard guard;
+    if (*At<volatile int32_t>(VA_DEBRIS_CLEAR_ALL)) return 0;
     if (IsZanGroupLocked(*reinterpret_cast<uint32_t*>(piece + 0x83C))) return 0;
     bool kept = false;
     for (int k = 0; k < g_evCount && !kept; ++k) {
@@ -2044,8 +2184,31 @@ static const uintptr_t VA_DEBRIS_MGR_UPDATE = 0x00943660;   // thiscall (mgr), s
 static const uintptr_t VA_DEBRIS_MGR_CALL   = 0x00A54607;
 static const uintptr_t VA_DEBRIS_SLOT_RESET = 0x00941D30;   // thiscall (slot)
 static const uint8_t   kDebrisSlotResetOrig[] = { 0x83, 0xEC, 0x0C, 0x53, 0x55, 0x56, 0x8B, 0xF1 };
+// Diagnostics (LogDebris=1), main thread: phase changes, free memory of the cutting system's heaps, forced clears.
+static void LogDebrisMemory(const uint8_t* mgr)
+{
+    typedef int(__thiscall* Free)(void*);
+    const auto freeKb = [](uintptr_t fn, uintptr_t heap) { return reinterpret_cast<Free>(fn + g_delta)(At<void>(heap)) / 1024; };
+    static int32_t phase = -1;
+    static int64_t lastLog = 0, lastClear = 0;
+    static int clears = 0;
+    const int32_t nowPhase = *At<int32_t>(0x018B9174);
+    const int64_t now = Now();
+    const bool clear = *reinterpret_cast<const int32_t*>(mgr + 0x898) != 0;
+    clears += clear;
+    const bool changed = nowPhase != phase, tell = clear && now - lastClear > g_freq.QuadPart;
+    if (!changed && !tell && now - lastLog < 5 * g_freq.QuadPart) return;
+    if (changed) Log("phase: 0x%X -> 0x%X", (unsigned)phase, (unsigned)nowPhase);
+    if (tell) { Log("debris: the game clears all pieces (%d request(s))", clears); lastClear = now; clears = 0; }
+    Log("debris: free KB: Havok %d, cut data %d, scene work %d, cut work %d; kept cuts %d", freeKb(0x00DD32C0, 0x01B7C218),
+        freeKb(0x00DD3100, 0x01B7F860), freeKb(0x00DD32C0, 0x01B7BD48), freeKb(0x00DD32C0, 0x01B7C060), g_evCount);
+    phase = nowPhase;
+    lastLog = now;
+}
+
 static void __fastcall DebrisManagerHook(uint8_t* mgr, void*)   // slot +0x10: list { vtable, data, count }
 {
+    if (g_logDebris) LogDebrisMemory(mgr);
     typedef void(__thiscall* Fn)(void*);
     const auto count = [](uint8_t* slot) {
         uint8_t* list = *reinterpret_cast<uint8_t**>(slot + 0x10);
@@ -2085,8 +2248,53 @@ static bool DebrisCallsTo(uintptr_t va, uintptr_t target)
     Log("Signature mismatch at the debris call 0x%08X.", (unsigned)(va + g_delta));
     return false;
 }
+// Area loading waits for kept pieces and bodies (GitHub issue 4 follow-up, RESEARCH 37). Every object pins its model file
+// ([file+0x44] in FileReadManager) until it is deleted. When an enemy group is unloaded, 0x00ca5a30 reports "still unloading"
+// as long as such a file cannot go, and the room scheduler 0x00a4fb40 then starts no new room: the next area stayed missing
+// until a death cleared the scene. If that wait lasts half a second while we keep anything, everything kept is let go.
+static const uintptr_t VA_ROOM_GATE      = 0x00A4FCDA;   // CALL 0x00ca5a30 (ECX = 0x01dbe5d8) in the room scheduler
+static const uintptr_t VA_UNLOAD_PENDING = 0x00CA5A30;
+extern "C" { uintptr_t g_unloadPending = 0; }
+static int ReleaseKeptBodies();   // below, with the kept bodies
+static bool AnyKeptBody();
+static void ReleaseAllKept(const char* why)
+{
+    int cuts = 0, bodies = 0;
+    {
+        DebrisGuard guard;
+        cuts = g_evCount;
+        while (g_evCount > 0) EvictOldest();
+    }
+    bodies = ReleaseKeptBodies();
+    Log("%s: released %d kept cut(s) and %d kept body(ies).", why, cuts, bodies);
+}
+extern "C" int __cdecl RoomGateCheck(int pending)
+{
+    static int64_t since = 0;
+    if (!pending) { since = 0; return 0; }
+    const int64_t now = Now();
+    if (!since) since = now;
+    else if (now - since > g_freq.QuadPart / 2 && (g_evCount > 0 || AnyKeptBody())) {
+        ReleaseAllKept("Area load was waiting for kept pieces or bodies");
+        since = now;
+    }
+    return pending;
+}
+extern "C" __declspec(naked) void RoomGateHook()
+{
+    __asm {
+        call  dword ptr [g_unloadPending]
+        push  eax
+        call  RoomGateCheck
+        add   esp, 4
+        ret
+    }
+}
+
 static void InstallDebrisDeletes()
 {
+    g_unloadPending = VA_UNLOAD_PENDING + g_delta;
+    if (DebrisCallsTo(VA_ROOM_GATE, VA_UNLOAD_PENDING)) WriteCall(VA_ROOM_GATE, &RoomGateHook, 5);
     g_objDelete = VA_OBJ_DELETE + g_delta;
     int n = 0;
     for (const auto& c : kDebrisDeletes)
@@ -2220,6 +2428,22 @@ typedef void (__thiscall* CombatSetFn)(void*, uint32_t, int);
 typedef void (__thiscall* DropTargetFn)(void*);
 static CombatSetFn  g_combatSet = nullptr;
 static DropTargetFn g_dropTarget = nullptr;
+
+// Lets every kept body go: its next vanish call runs (RoomGateCheck). Returns how many there were.
+static int ReleaseKeptBodies()
+{
+    AcquireSRWLockExclusive(&g_corpseLock);
+    const int n = g_corpseCount;
+    for (int k = 0; k < n; ++k) {
+        void* obj = g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)];
+        if (g_corpseRelCount == (int)_countof(g_corpseReleased)) --g_corpseRelCount;
+        g_corpseReleased[g_corpseRelCount++] = obj;
+    }
+    g_corpseCount = 0;
+    ReleaseSRWLockExclusive(&g_corpseLock);
+    return n;
+}
+static bool AnyKeptBody() { return g_corpseCount > 0; }
 
 static void CorpseUnregister(uint8_t* obj)
 {
@@ -2537,6 +2761,10 @@ static void InstallCrashGuards()
 #include "eyeadapt.inl"
 #include "framecounter.inl"
 #include "inputwindow.inl"
+#include "camfollow.inl"
+#include "timesteps.inl"
+#include "intcounters.inl"
+#include "uicounters.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2697,6 +2925,10 @@ static void Install()
     InstallQte(ini);
     InstallSlowMo(ini);
     InstallInputWindow(ini);
+    InstallCamFollow(ini);
+    InstallTimeSteps(ini);
+    InstallIntCounters(ini);
+    InstallUiCounters(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);

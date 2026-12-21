@@ -268,6 +268,10 @@ multiplier.
   - sites `0x005ac120`, `0x005ac5b3`, `0x005aeea5`, `0x00840ac9`, `0x008410fa`.
   - **Patch:** point the FSUB operand at a mod float `0.01 × mult`. The shared 0.01 constant itself is
     left unchanged.
+- **Sundowner's shields, second cause (2026-12-20, GitHub issue 4: still hard at 240 fps):** his side of the QTE is `0x0058f4e0`. While the
+  gauge `+0x920` is full it adds the step `+0x910` to `+0x928` (`0x0058f859`) and the QTE is won above 5.0. One press fills the gauge for
+  one frame only, so it took 6 presses at 60 fps and 21 at 240. The time limit `+0x924` is real time and was right.
+  - **Patch** (`QteFix`): that `FADD` adds `step / mult`, so each press counts the same at any rate. Confirmed in game by the player (2026-12-20).
 - **EM0130/0131 finish QTE** (`EM013x_FINISHQTE_RENDA`):
   - the gauge decrements by one per frame at `0x006127b7` (`DEC [ESI+0x948]`);
   - a 300-frame timeout increments at `0x00612782` (`INC [ESI+0x94C]`);
@@ -356,7 +360,9 @@ multiplier.
     It drops by 1.0 per frame at `0x005b403f`, `0x005b42c3` and `0x005b4a34`, so it ended early.
   - **Patch** (`BladeModeFix`): the 15 `FDIV`s become a `CALL` to a stub that multiplies by mult first; the three `FSUB`
     operands point at `g_camScale` (mult, or 1.0 with F9).
-  - The same window counter is at 36 more sites (other enemies), not patched.
+  - The same window counter is at 37 more sites (other enemies, bosses, DLC characters). Since 2026-12-20 all of them are in real
+    time (`InstallBladeWindows`): 36 `FSUB [1.0]` operands, and `0x0050aa23`, which takes its 1.0 from ST1, through a `CALL`.
+    `0x004d084c` already subtracts mult. Not yet tested in game.
 - **Cause 6** (player's recording, 2026-12-18: Armstrong's attack with the lifted wreck hits before Blade Mode at about 240 fps,
   and works at 60; fixed, confirmed in game by the player): Em0700 actions `0x20015` (`0x005b1c30`) and `0x20016` (`0x005b21f0`).
   - `0x005b1fe8`: position += `[esi+0x1720..0x172c]` (0.5 units long) once per frame while the player is not in Blade Mode.
@@ -364,6 +370,13 @@ multiplier.
   - Neither reads the step, so he arrives fps/60 times too early.
   - **Patch** (`BladeModeFix`): the first block becomes a `JMP` to code that scales by `g_camScale`; the `FLD` of 0.024 points at
     `0.024 x g_camScale`.
+
+- **Cause 7** (static, 2026-12-20; found while reading GitHub issue 4; confirmed in game by the player): the slow-down on entering Blade Mode.
+  - `0x00be4e62` (Raiden), `0x0089b265` (Sam) and `0x008ccba9` (Wolf) set the world target to `getRate() * [player+0x4078]`.
+    getRate includes mult, and the cascade `0x00e087f0` multiplies by mult again: the world ran at 1/2 of the intended speed at
+    120 fps, 1/4 at 240, and 2x at 30.
+  - **Patch** (`BladeModeFix`): the three `CALL`s go to the stub of cause 1 (`getRate() / mult`).
+  - This makes the world too slow, not too fast, so it does not explain the fast camera in that report.
 
 ## 14. Persistent debris (static, partly delegated; hook bytes verified by me)
 
@@ -878,8 +891,8 @@ Reported 2026-11-12: the right-stick camera turned faster the higher the frame r
   `x*|x|*K*arg` (K = 0.4). Only the clamp, `mult * 8 deg`, is scaled by the multiplier.
 - **Patch** (`CameraTurnFix`): both `FMUL [ESP+0x4C]; FSTP [ESP]` sites (`0x00db99cb` pitch,
   `0x00db9a3d` yaw) also multiply by `min(mult, 1)`. 60 fps and below are unchanged.
-- **Not changed:** the follow/recentre terms `+0x788` / `+0x78C` are per-frame lerps (diff × 0.1), so
-  auto-recentring is still a little faster at high fps.
+- The follow/recentre terms `+0x788` / `+0x78C` are per-frame lerps (diff × 0.1) and were left alone here;
+  section 33 fixes them.
 - **Unverified:** whether mouse look also goes through the stick path. If it does not, mouse speed is
   unaffected.
 
@@ -1076,6 +1089,18 @@ Found by reading the render target back after every draw of one frame and compar
 
 All three tested in game at 2560x1080 on a 1920x1200 screen, not yet on a real ultrawide screen.
 
+### 26e. The red low-health layer (static, 2026-12-18; confirmed in game by the player)
+
+With HudAspect on, the red edges shown at low health stopped at the 16:9 area (60 px short at the top and bottom of 1920x1200).
+- Owner: `cDamageDispBase` (vtable `0x016b8e94`) and `cDamageDispPrologueBase` (`0x016b8ed8`), each with its own UI layout at `+0x40`.
+  Their fourth method (`+0x0C`) is the shared layout draw `0x00cca890`.
+- The layout draw `0x00cf6b20` does not render. It takes new quads from the frame pool (`0x00f9b1f0`) and queues them with
+  `0x00a30800` (layer `0x67`); the renderer `0x00ccba80` runs later. A flag held during the draw method is gone by then.
+- **Patch** (`hudaspect.inl`): both vtable slots point at a wrapper that sets a thread-local flag while the layout draws (worker threads
+  draw several layouts at once). The queue function marks quads queued by a flagged thread: `+0x120`, the matrix mode loaded last, gets a value of ours. The constructor `0x00ccaa70` sets it to -1
+  and the renderer overwrites it, so a mark cannot outlive its quad. `UiQuadMatrix` gives marked quads the game's own matrix, which
+  stretches the layer over the screen as the game does. Only classes whose second method is `0x00ccba80` are marked.
+
 ## 27. Screen shake (static, 2026-12-07)
 
 - The shake manager `0x01beb8e0` has 16 slots at `0x01dc5f60` (`cCameraShake` and subclasses, 0x44 bytes).
@@ -1181,8 +1206,17 @@ Reported on Nexus: the fps drops during QTEs. In Sundowner's opening mash QTE th
   when `g_ticksSlow == 0` (net 0 after the game's `DEC`), leaves it untouched when `g_ticksSlow == 1`
   (identical at 60 fps and with F9 off), and subtracts `g_ticksSlow - 1` clamped to at least 1 when
   `g_ticksSlow > 1` so the game's own active branch still decrements it to 0.
-- **Left out:** the remaining unaudited counters in the callers' trailing block (such as chord timers
-  `+0x2590`/`+0x2594`, `+0xE78`/`+0xE7C` and the parry stick-held `INC` counter `+0x257C`).
+- **The rest of the block** (2026-12-20): action buffers `+0x2574`, `+0x2580..+0x2588`, `+0x2598`, `+0x25A4..+0x25B0` and the two-button
+  chords `+0x2590`/`+0x2594`, `+0xE78`/`+0xE7C` (15 frames) and `+0xE70`/`+0xE74` (12) are now in the list. Every reader was
+  checked: they only test for zero or above zero. Not yet tested in game.
+- **Parry** (GitHub issue 4, 2026-12-19: parries much harder at 240 fps). Three more counters, same two functions:
+  - `+0x257C` counts up while the stick is tilted (`0x00b93ddf`, `0x00a9aab4`); a parry needs 0 < x < 15. That is
+    233 ms at 60 fps and 58 ms at 240.
+  - `+0x2570` holds an accepted parry until it can start (set to 10, read at `0x00b8cdbc`).
+  - `+0x2578` remembers an attack pressed before the stick (set to 8).
+  - **Patch** (same wrapper and setting): the two countdowns join the list. `+0x257C` is pre-adjusted the other way, by
+    `g_ticksSlow - 1` while it is above 0; the game's `INC` follows before the test, so it never reads 0 while tilted.
+  - Checked with the signature test and a simulation of the counters from 30 to 360 fps; confirmed in game by the player (2026-12-20).
 
 ## 32. HUD and menu frame counter (static + in-game log, 2026-12-15)
 
@@ -1215,6 +1249,119 @@ run at the wrong speed.
   are no-ops. `0xa52c30` still runs `0xa4a000` and waits through all boot states (`edi` 0 -> 1 -> 2, including loader thread
   `+0x94 == 2`, `0xa50eb0` init and one `0xa528a0` tick), then exits immediately and `0xa52d80` sets `[0x1be9180+0x90] = 1`.
 - Not confirmed in game yet at 30 fps for the combat results and credits, or for `SkipLogos=1`.
+
+## 33. Follow camera (static, 2026-12-20)
+
+Reported in GitHub issue 4: at 240 fps the camera trails Raiden, recentres and moves in codec calls faster than at 60.
+- The camera states between `0x00da2000` and `0x00dae700` ease toward a target by a fixed share per rendered frame,
+  `x += (target - x) * k`, without reading the multiplier. At k = 0.1 the gap left after 0.25 s is 21% at 60 fps and 0.2% at 240.
+- 33 sites, all `FMUL dword [k]`: yaw and pitch steps `+0x788` / `+0x78C`, yaw `+0x790`, side `+0x800`, distance `+0x7F4`,
+  height `+0x4C4`; k = 0.1, 0.05, 0.06, 0.04, 0.01 or 0.14.
+- **Patch** (`src/camfollow.inl`, `[Fixes] CameraFollowFix`, default 1): the operands point at `1 - (1 - k)^mult`, updated once
+  per frame. This is k itself at 60 fps and with F9. All or nothing on the signatures.
+- Left out: `0x00da22e7` (not an ease) and the 0.96 position terms beside the height ones (almost a snap at any rate).
+- Confirmed in game by the player (2026-12-20). Whether codec calls use these states is not confirmed.
+
+## 34. Frame-counted timers of enemies and player states (static, 2026-12-20)
+
+A scan of the whole `.text` looked for `field += constant` and `field += (target - field) * k` without the multiplier.
+- 212 enemy and player sites are patched (`src/timesteps.inl`, `[Fixes] EnemyTimingFix`, default 1): countdowns in frames (`-1`) or seconds (`-1/60`,
+  `-1/30`), fades and gauges (0.003 to 0.2 per frame), and 54 eases with k = 0.1 (mostly enemy turn and aim, `+0x1660`, `+0x1590`).
+  Each operand points at `c * mult`, or `1 - (1 - k)^mult` for eases. At 60 fps and with F9 this is the original constant.
+- One example of each group (field and constant) was read; the others in a group are the same code for another enemy.
+- **Left out on purpose:** whole-number countdowns in enemy code (many count shots or hits, not time), steps that run once per event,
+  the fade of cut pieces (`0x005dad36`, `0x005ddd37`, `0x005de05a` and copies: section 14 depends on them), and `+0xCC` in Blade Mode.
+- Zandatsu spine: `0x00ae41a3` and `0x00ae44d9` pass getRate() as an animation speed, which is scaled by mult again. They now use
+  the stub of section 13, cause 1 (`BladeModeFix`).
+- **Turning in Blade Mode** (issue 4: camera and Raiden turn too fast): `0x00bd5f40` (Raiden), `0x0088fce0` (Sam) and `0x008c2610` (Wolf) read the aim
+  angles `+0x374` / `+0x378`, add `stick * sensitivity * 0.000024` and write them back, every frame. The `FMUL [0.000024]` at `0x00bd603d`,
+  `0x0088fe3e` and `0x008c277a` now uses the constant times mult. `CameraTurnFix` never covered this path. Confirmed in game
+  by the player (2026-12-20).
+- **Walking in Blade Mode:** `0x00be4030` (Raiden) adds `axis * stick * 0.00006 * speed` to the position every frame, once for each axis. `FLD [0.00006]`
+  at `0x00be421f` and `0x00be4295`, and in the DLC copy at `0x00898162` and `0x008981d8`, now loads it times mult. Confirmed in game
+  by the player for Raiden (2026-12-20).
+- **A second pair of angles** (`+0xF4` / `+0xF8`; G: the twist of the upper body): `0x00bd1e0d`, `0x00bcf4e4`, Sam `0x0088c920`, Wolf `0x008bf69f` use
+  `FLD [0.00002]` in the same way. Scaling only these did not slow the Blade Mode turn (played 2026-12-20).
+- **Aiming turns:** 62 `FMUL [0.00125]` sites (stick beyond the dead zone, added to a yaw or pitch). The uses that set a value are left alone.
+- **Cut angle:** `0x00bb608d` (`BladeModeFix`) scales k of the plane ease at `0x00be2b54` and k * k of the smoothed stick length.
+- **Camera states outside section 33:** blend counters `0x00dc4bf4` and `0x00dcfb3d` (behind Raiden in Blade Mode), recentre `0x00dc4ad9`, `0x00dc4af9`,
+  `0x00dd082b`, `0x00dd084b`, ramps `0x00daabfc`, `0x00daac2c`, `0x00dd0652`, `0x00db9c2b`, and the stick step `0x00dd0cbd`.
+- **Smoothed stick camera** `0x00dc73b0`: `v = 0.8 v + 0.2 target; angle += v` per frame. It now uses `0.8^mult` and `mult * (1 - 0.8^mult)`.
+  It is not the camera of codec calls.
+- **Codec calls** (Frida, 2026-12-20, `evidence/re/probes/codec_camera.js`, start of a chapter): camera state `0x016c3f9c`, update `0x00dd0bb0`, which calls
+  `0x00dcfde0`. With the stick held the view turned about 92 deg/s at 60 fps and 88 to 93 deg/s in the fastest seconds at 204 to 224 fps, so the turn
+  itself is right. The move from the play camera to the shoulder is a counter that grows by `0.85 * speed^2 + 0.15` per frame (`0x00dd01b1`, `0x00dd01b7`);
+  both constants are now times mult. Confirmed in game by the player (2026-12-20).
+- **Other camera transitions** with the same kind of counter (add per frame, then clamp to the length): `0x00dc23c6`, `0x00dc4439`, `0x00dc44ff`, `0x00dc4577`,
+  `0x00dc46a9`, `0x00dc4fd8`, `0x00dc772f`, `0x00dc7817`, `0x00dcf7b9`, `0x00dd14ba` (+1) and `0x00dbdfaa`, `0x00dbdfb0` (0.85, 0.15). Not yet tested in game.
+- **Menu text:** the scrambled letters settle by a frame counter (`+0xECC`, 3 frames per letter plus 12), advanced at `0x00cb195c`. It now counts the
+  original UI frames (30 Hz in the game's 30 fps mode), under `CounterFix`. The shown letter is taken from the text itself at
+  `(counter + position) mod length` (`0x00d1ea7c`), so no random numbers are involved.
+- **Menu ramps:** 68 fades and slides by a small constant that are clamped right after (`CounterFix`), and 24 more call sites of the HUD frame
+  counter (section 32). `0x00cef7ca` (exact test for 0x23) and `0x00d26729` stay as they are.
+- A simulation of these rules from 30 to 360 fps gives the 60 fps result at each rate. Signature test passes. In game (player, 2026-12-20): the
+  Sundowner QTE, the main menu, and turning and walking in Blade Mode, and codec calls are right; enemies, aiming and the other states were not reported one by one.
+
+## 35. Remaining timers of characters and enemies (static, 2026-12-20)
+
+An audit of 308 more groups of per-frame steps. Most are shots, hits, indexes or one-time additions. The real timers below are patched, under
+`[Fixes] EnemyTimingFix`. What each one belongs to in the game is partly a guess; that they count frames is read from the code.
+- **Steps and eases** (`src/timesteps.inl`): hold charge `0x00bddb92` (+1/60 up to 1.0); a 40-frame path or leap of enemies `0x00662cf6`, `0x00757c86`,
+  `0x00b08f06` (+0.025); body turn toward a target `0x00b9d852`, `0x00b9e709` and DLC copies `0x00881524`, `0x0088272f`, `0x008ae3f5` (k 0.3); pull
+  toward a target `0x00bc7ab4` (k 0.3).
+- **Whole-number counters** (`src/intcounters.inl`, 32 sites). Each store or `INC` becomes a `CALL` that steps by `g_ticksSlow`, as in section 31:
+  - `+0x94C`: wait before a move can start again (15 or 20 frames), Raiden and Sam;
+  - `+0x730`, `+0x734`, `+0x73C`, `+0x748`: delay and length of a character's own slow-down (they call `0x00e04a00`);
+  - `+0x5464`, `+0x5428`, `+0x5438`, `+0x543C`, `+0x55A4`, `+0x55A8`: input buffers of the DLC characters (10 frames);
+  - `+0x940` at `0x00763f48`, `0x00b153d8`: 30-frame wait of an enemy before its next action;
+  - `+0x166C` / `+0x1750` at `0x005b8254`, `0x00848f14`: a gauge, +1 or -3 per frame, 0 to 120, tested at 100.
+- **Left as they are:** `0x0060f2b5` (a new random limit is drawn every frame, so scaling the counter alone would not restore its timing), `+0xB90`
+  (`0x00bf2a7c`, purpose unknown), hit windows `0x00818299` and `0x00aeb959`, `-20` per frame at `0x00af9d61`, sensor polls and pose eases.
+- Checked with the signature test and a simulation from 30 to 360 fps. Played 2026-12-20 (392 + 32 sites in the log): the player found nothing wrong
+  in fights; the enemies were not checked one by one.
+
+## 36. Remaining menu counters, and forced debris clears (static, 2026-12-20)
+
+- The player took back "the main menu is right": at 360 fps some menu motion is still faster. The multiplier is not the cause: in menus mult x fps is
+  about 60 with F9 off (2.0 at 30 fps) and 54 to 59 with it on. The rest are counters of single screens.
+- **Patch** (`[General] CounterFix`): 19 whole-number counters (`src/uicounters.inl`: opening steps of 8 and 13 frames, waits of 4 to 60) and 17 decimal ones
+  (`src/timesteps.inl`, UI steps). All count the original UI frames, 30 Hz in the 30 fps mode. Not yet tested in game.
+- Left alone: `0x00cf7ea8` and `0x00d384ce` (they count finished items), `0x00d3d34c` (a table index), `0x00984d3e`, `0x00cefa19` (3-byte `INC`).
+- **Forced clear:** `0x00d8c1d0` watches four heaps of the cutting system (Havok `0x01b7c218`, cut data `0x01b7f860`, scene work `0x01b7bd48`, cut work
+  `0x01b7c060`) and sets DebrisManager `+0x898` when one is nearly full. Object pieces then delete themselves at `0x005dda6e`, kept ones too, because that
+  jump does not pass our hooks. The hooked delete calls now let pieces go as well while the flag is set.
+- `LogDebris=1` also logs phase changes, forced clears and the free memory of these heaps.
+
+## 37. The next area missing until a death (Neon research checked by me, 2026-12-21)
+
+Reported by the player: in an early chapter the area after a fight was not there (no floor, smeared sky); Raiden fell to his death, and after the
+restart it loaded. It happened on the first try every time. The mod's log showed kept pieces refused deletion until the death.
+- **Mechanism (O, checked by me):** every object pins its model file: FileReadManager counts users at `[file+0x44]` and unloads a file only when that count
+  and `[file+0x40]` are both 0 (`0x00e9e6d0`). Cut pieces take the model of their parent (`0x00a80f9d`). When an enemy or object group is unloaded,
+  `0x00ca5a30` returns 1 while one of its files cannot go, and the room scheduler `0x00a4fb40` then returns at `0x00a4fcda` without starting any new room.
+  Kept pieces and kept bodies are never deleted, so the wait could last until a death cleared the scene (`0x00a540f0`). The same check stops PhaseManager
+  (`0x00d4dc05`) and new enemy loads (`0x00ca6861`). Which file pinned it in the player's case is not known yet.
+- **Patch** (`KeepLastCuts` / `KeepCorpses`): the `CALL 0x00ca5a30` at `0x00a4fcda` goes through `RoomGateHook`. When it keeps returning 1 for half a second
+  while anything is kept, all kept cuts and bodies are let go (they then disappear as in the original game) and the log says so. Confirmed in game 2026-12-21: the log said "released 16 kept cut(s) and 8 kept body(ies)" and the area loaded on the first try.
+- Probe: `evidence/re/probes/room_probe.js` (Neon's, read-only, not run). Report `agy-review/issue-05-missing-area.neon.report.md`.
+
+## 38. Other mods that hook the game's Present call (GitHub issue 5, 2026-12-21)
+
+Reported by a player: with Ultimate ASI Loader and Frouk's Mod Loader (Nexus mod 650, v3.5), the game stops with a C runtime assert from
+`MGRModLoader.asi`: `GImGui != 0 && "No current context..."` (Dear ImGui `GetIO()`).
+- **Mechanism (O; Mod Loader's call stack captured with Frida):** the original limiter `0x00f98070` calls the Present wrapper with `CALL 0x00f97f90`
+  at `0x00f9807a`. Mod Loader redirects that call to draw its menu and creates its ImGui context on the first call. Our limiter replacement jumped over
+  the whole function and called `0x00f97f90` directly, so Mod Loader never drew, never made the context, and its per-tick input code (its hook at
+  `0x00a526a2`) called `GetIO()` and asserted. Without HF Blade it starts normally.
+- **Patch:** `LimiterHook` now calls the current target of the `CALL` at `0x00f9807a`, read every frame because `.asi` plugins load after our
+  `DllMain`. If the byte there is not `E8` it calls `0x00f97f90` as before. When the target is another module, the log says once
+  "Present: another mod (NAME) hooks the game's present call; calling through it."
+- Confirmed in game 2026-12-21 with Ultimate ASI Loader 10.1.4 installed as `winmm.dll` and Mod Loader 3.5 (with no mods inside): no assert,
+  the log line names `MGRModLoader.asi`, the frame limiter still works. Not tested: Mod Loader's Alt+F2 menu, which did not open in our test even
+  without HF Blade.
+- Install note: Ultimate ASI Loader must not be named `dinput8.dll` (that is HF Blade). The game imports `WINMM.dll` and `XINPUT1_3.dll`, so either name
+  works. The Mod Loader zip ships its own `dinput8.dll` (Ultimate ASI Loader 9.7.2) and says to overwrite, which removes HF Blade.
+- Probe: `evidence/re/probes/frida_msgbox_stack.js` (call stack of any message box).
 
 ## Goals (player list, 2026-11-12/13)
 
