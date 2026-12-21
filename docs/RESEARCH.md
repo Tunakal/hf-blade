@@ -1297,6 +1297,10 @@ A scan of the whole `.text` looked for `field += constant` and `field += (target
 - **Menu text:** the scrambled letters settle by a frame counter (`+0xECC`, 3 frames per letter plus 12), advanced at `0x00cb195c`. It now counts the
   original UI frames (30 Hz in the game's 30 fps mode), under `CounterFix`. The shown letter is taken from the text itself at
   `(counter + position) mod length` (`0x00d1ea7c`), so no random numbers are involved.
+  Multi-line texts are a second class ("type 3"; the main-menu items `TITEL_SEL_xx` set through `0x00cf9770`, which only accepts type 3) with one
+  counter per line, stepped by `INC [EDI]` at `0x00ccd529` in `0x00ccd4b0`; their draw is `0x00d1e780` (the `0x00d1ea7c` above belongs to it). The
+  `CMP / JL / INC` at `0x00ccd524` (7 bytes) now goes through `TextScrambleLinesHook`, which adds the same UI frames. Confirmed in game 2026-12-21:
+  the main-menu items settle as at 30 fps. Found by three parallel read-only reviews (two reached `0x00ccd529` independently), checked against the listing.
 - **Menu ramps:** 68 fades and slides by a small constant that are clamped right after (`CounterFix`), and 24 more call sites of the HUD frame
   counter (section 32). `0x00cef7ca` (exact test for 0x23) and `0x00d26729` stay as they are.
 - A simulation of these rules from 30 to 360 fps gives the 60 fps result at each rate. Signature test passes. In game (player, 2026-12-20): the

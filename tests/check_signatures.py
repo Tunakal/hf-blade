@@ -126,6 +126,7 @@ RELOCATED.update({"BladeWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enume
     0x4A671D, 0x4C8C2D, 0x520803, 0x5210C0, 0x548A52, 0x565943, 0x5A2E77, 0x5A8644, 0x5A8C4B, 0x611EF2, 0x6122C1, 0x612A5D,
     0x89DEF3, 0x8A01FC, 0x8CFBB8, 0x8D4791, 0xB319FB, 0xB31E51, 0xB6601E, 0xB6644E, 0xB669AF, 0xBC787A, 0xBF03F2, 0xBF0ABB))})
 SITES.update({"TugFull": (0x58F859, bytes.fromhex("D88610090000")), "TextScramble": (0xCB195C, bytes.fromhex("019ECC0E0000")),
+              "TextScrambleLines": (0xCCD524, bytes.fromhex("396E0C7C02FF07")),
               "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8"))})
 SITES["BladeWindowSt"] = (0x50AA23, bytes.fromhex("D986A4400000D8E1"))
 
