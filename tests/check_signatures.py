@@ -158,6 +158,29 @@ def _look_steps():
 LOOK_STEPS = _look_steps()   # FLD dword [constant]: turning and walking in Blade Mode
 assert len(LOOK_STEPS) >= 2
 
+# Whole-number counters (intcounters.inl): MOV [ESI+off], EAX / INC [ESI+off] / ADD [ESI+off], -3, read from that file
+def _int_counters():
+    import os, re
+    s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
+    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([012]), &", s)]
+INT_COUNTERS = _int_counters()
+assert len(INT_COUNTERS) == 32
+SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
+              for i, (v, o, k) in enumerate(INT_COUNTERS)})
+
+# Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI|EDI+off], EAX, read from that file
+def _ui_counters():
+    import os, re
+    s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "uicounters.inl"), encoding="utf-8").read()
+    return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
+            re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
+UI_COUNTERS = _ui_counters()
+assert len(UI_COUNTERS) == 19
+SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
+
+# Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
+SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
+
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
 CARRY_SLOW = (0x5B2779, 0x01643120)

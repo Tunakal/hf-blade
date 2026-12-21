@@ -1291,7 +1291,7 @@ A scan of the whole `.text` looked for `field += constant` and `field += (target
 - **Codec calls** (Frida, 2026-12-20, `evidence/re/probes/codec_camera.js`, start of a chapter): camera state `0x016c3f9c`, update `0x00dd0bb0`, which calls
   `0x00dcfde0`. With the stick held the view turned about 92 deg/s at 60 fps and 88 to 93 deg/s in the fastest seconds at 204 to 224 fps, so the turn
   itself is right. The move from the play camera to the shoulder is a counter that grows by `0.85 * speed^2 + 0.15` per frame (`0x00dd01b1`, `0x00dd01b7`);
-  both constants are now times mult. Not yet tested in game.
+  both constants are now times mult. Confirmed in game by the player (2026-12-20).
 - **Other camera transitions** with the same kind of counter (add per frame, then clamp to the length): `0x00dc23c6`, `0x00dc4439`, `0x00dc44ff`, `0x00dc4577`,
   `0x00dc46a9`, `0x00dc4fd8`, `0x00dc772f`, `0x00dc7817`, `0x00dcf7b9`, `0x00dd14ba` (+1) and `0x00dbdfaa`, `0x00dbdfb0` (0.85, 0.15). Not yet tested in game.
 - **Menu text:** the scrambled letters settle by a frame counter (`+0xECC`, 3 frames per letter plus 12), advanced at `0x00cb195c`. It now counts the
@@ -1300,7 +1300,50 @@ A scan of the whole `.text` looked for `field += constant` and `field += (target
 - **Menu ramps:** 68 fades and slides by a small constant that are clamped right after (`CounterFix`), and 24 more call sites of the HUD frame
   counter (section 32). `0x00cef7ca` (exact test for 0x23) and `0x00d26729` stay as they are.
 - A simulation of these rules from 30 to 360 fps gives the 60 fps result at each rate. Signature test passes. In game (player, 2026-12-20): the
-  Sundowner QTE, the main menu, and turning and walking in Blade Mode are right; enemies, aiming and the other states were not reported one by one.
+  Sundowner QTE, the main menu, and turning and walking in Blade Mode, and codec calls are right; enemies, aiming and the other states were not reported one by one.
+
+## 35. Remaining timers of characters and enemies (static, 2026-12-20)
+
+An audit of 308 more groups of per-frame steps. Most are shots, hits, indexes or one-time additions. The real timers below are patched, under
+`[Fixes] EnemyTimingFix`. What each one belongs to in the game is partly a guess; that they count frames is read from the code.
+- **Steps and eases** (`src/timesteps.inl`): hold charge `0x00bddb92` (+1/60 up to 1.0); a 40-frame path or leap of enemies `0x00662cf6`, `0x00757c86`,
+  `0x00b08f06` (+0.025); body turn toward a target `0x00b9d852`, `0x00b9e709` and DLC copies `0x00881524`, `0x0088272f`, `0x008ae3f5` (k 0.3); pull
+  toward a target `0x00bc7ab4` (k 0.3).
+- **Whole-number counters** (`src/intcounters.inl`, 32 sites). Each store or `INC` becomes a `CALL` that steps by `g_ticksSlow`, as in section 31:
+  - `+0x94C`: wait before a move can start again (15 or 20 frames), Raiden and Sam;
+  - `+0x730`, `+0x734`, `+0x73C`, `+0x748`: delay and length of a character's own slow-down (they call `0x00e04a00`);
+  - `+0x5464`, `+0x5428`, `+0x5438`, `+0x543C`, `+0x55A4`, `+0x55A8`: input buffers of the DLC characters (10 frames);
+  - `+0x940` at `0x00763f48`, `0x00b153d8`: 30-frame wait of an enemy before its next action;
+  - `+0x166C` / `+0x1750` at `0x005b8254`, `0x00848f14`: a gauge, +1 or -3 per frame, 0 to 120, tested at 100.
+- **Left as they are:** `0x0060f2b5` (a new random limit is drawn every frame, so scaling the counter alone would not restore its timing), `+0xB90`
+  (`0x00bf2a7c`, purpose unknown), hit windows `0x00818299` and `0x00aeb959`, `-20` per frame at `0x00af9d61`, sensor polls and pose eases.
+- Checked with the signature test and a simulation from 30 to 360 fps. Played 2026-12-20 (392 + 32 sites in the log): the player found nothing wrong
+  in fights; the enemies were not checked one by one.
+
+## 36. Remaining menu counters, and forced debris clears (static, 2026-12-20)
+
+- The player took back "the main menu is right": at 360 fps some menu motion is still faster. The multiplier is not the cause: in menus mult x fps is
+  about 60 with F9 off (2.0 at 30 fps) and 54 to 59 with it on. The rest are counters of single screens.
+- **Patch** (`[General] CounterFix`): 19 whole-number counters (`src/uicounters.inl`: opening steps of 8 and 13 frames, waits of 4 to 60) and 17 decimal ones
+  (`src/timesteps.inl`, UI steps). All count the original UI frames, 30 Hz in the 30 fps mode. Not yet tested in game.
+- Left alone: `0x00cf7ea8` and `0x00d384ce` (they count finished items), `0x00d3d34c` (a table index), `0x00984d3e`, `0x00cefa19` (3-byte `INC`).
+- **Forced clear:** `0x00d8c1d0` watches four heaps of the cutting system (Havok `0x01b7c218`, cut data `0x01b7f860`, scene work `0x01b7bd48`, cut work
+  `0x01b7c060`) and sets DebrisManager `+0x898` when one is nearly full. Object pieces then delete themselves at `0x005dda6e`, kept ones too, because that
+  jump does not pass our hooks. The hooked delete calls now let pieces go as well while the flag is set.
+- `LogDebris=1` also logs phase changes, forced clears and the free memory of these heaps.
+
+## 37. The next area missing until a death (Neon research checked by me, 2026-12-21)
+
+Reported by the player: in an early chapter the area after a fight was not there (no floor, smeared sky); Raiden fell to his death, and after the
+restart it loaded. It happened on the first try every time. The mod's log showed kept pieces refused deletion until the death.
+- **Mechanism (O, checked by me):** every object pins its model file: FileReadManager counts users at `[file+0x44]` and unloads a file only when that count
+  and `[file+0x40]` are both 0 (`0x00e9e6d0`). Cut pieces take the model of their parent (`0x00a80f9d`). When an enemy or object group is unloaded,
+  `0x00ca5a30` returns 1 while one of its files cannot go, and the room scheduler `0x00a4fb40` then returns at `0x00a4fcda` without starting any new room.
+  Kept pieces and kept bodies are never deleted, so the wait could last until a death cleared the scene (`0x00a540f0`). The same check stops PhaseManager
+  (`0x00d4dc05`) and new enemy loads (`0x00ca6861`). Which file pinned it in the player's case is not known yet.
+- **Patch** (`KeepLastCuts` / `KeepCorpses`): the `CALL 0x00ca5a30` at `0x00a4fcda` goes through `RoomGateHook`. When it keeps returning 1 for half a second
+  while anything is kept, all kept cuts and bodies are let go (they then disappear as in the original game) and the log says so. Confirmed in game 2026-12-21: the log said "released 16 kept cut(s) and 8 kept body(ies)" and the area loaded on the first try.
+- Probe: `evidence/re/probes/room_probe.js` (Neon's, read-only, not run). Report `agy-review/issue-05-missing-area.neon.report.md`.
 
 ## Goals (player list, 2026-11-12/13)
 

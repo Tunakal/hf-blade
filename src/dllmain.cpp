@@ -2092,11 +2092,15 @@ static const struct { uintptr_t va, target; } kDebrisDeletes[] = {
     { 0x005DE6F2, VA_OBJ_DELETE }, { 0x005E6831, VA_OBJ_DELETE }, { 0x0093EE1C, VA_OBJ_DELETE },
 };
 extern "C" { uintptr_t g_objDelete = 0; }
+// DebrisManager +0x898: the game wants every piece gone in this update, because a heap of the cutting system is nearly
+// full (0xd8c1d0) or a scene needs it. Kept pieces go too, as in the original game.
+static const uintptr_t VA_DEBRIS_CLEAR_ALL = 0x01B372F8;
 extern "C" int __cdecl DebrisKeepPiece(uint8_t* piece)
 {
     static int skipped = 0;
     static int64_t lastLog = 0;
     DebrisGuard guard;
+    if (*At<volatile int32_t>(VA_DEBRIS_CLEAR_ALL)) return 0;
     if (IsZanGroupLocked(*reinterpret_cast<uint32_t*>(piece + 0x83C))) return 0;
     bool kept = false;
     for (int k = 0; k < g_evCount && !kept; ++k) {
@@ -2149,8 +2153,31 @@ static const uintptr_t VA_DEBRIS_MGR_UPDATE = 0x00943660;   // thiscall (mgr), s
 static const uintptr_t VA_DEBRIS_MGR_CALL   = 0x00A54607;
 static const uintptr_t VA_DEBRIS_SLOT_RESET = 0x00941D30;   // thiscall (slot)
 static const uint8_t   kDebrisSlotResetOrig[] = { 0x83, 0xEC, 0x0C, 0x53, 0x55, 0x56, 0x8B, 0xF1 };
+// Diagnostics (LogDebris=1), main thread: phase changes, free memory of the cutting system's heaps, forced clears.
+static void LogDebrisMemory(const uint8_t* mgr)
+{
+    typedef int(__thiscall* Free)(void*);
+    const auto freeKb = [](uintptr_t fn, uintptr_t heap) { return reinterpret_cast<Free>(fn + g_delta)(At<void>(heap)) / 1024; };
+    static int32_t phase = -1;
+    static int64_t lastLog = 0, lastClear = 0;
+    static int clears = 0;
+    const int32_t nowPhase = *At<int32_t>(0x018B9174);
+    const int64_t now = Now();
+    const bool clear = *reinterpret_cast<const int32_t*>(mgr + 0x898) != 0;
+    clears += clear;
+    const bool changed = nowPhase != phase, tell = clear && now - lastClear > g_freq.QuadPart;
+    if (!changed && !tell && now - lastLog < 5 * g_freq.QuadPart) return;
+    if (changed) Log("phase: 0x%X -> 0x%X", (unsigned)phase, (unsigned)nowPhase);
+    if (tell) { Log("debris: the game clears all pieces (%d request(s))", clears); lastClear = now; clears = 0; }
+    Log("debris: free KB: Havok %d, cut data %d, scene work %d, cut work %d; kept cuts %d", freeKb(0x00DD32C0, 0x01B7C218),
+        freeKb(0x00DD3100, 0x01B7F860), freeKb(0x00DD32C0, 0x01B7BD48), freeKb(0x00DD32C0, 0x01B7C060), g_evCount);
+    phase = nowPhase;
+    lastLog = now;
+}
+
 static void __fastcall DebrisManagerHook(uint8_t* mgr, void*)   // slot +0x10: list { vtable, data, count }
 {
+    if (g_logDebris) LogDebrisMemory(mgr);
     typedef void(__thiscall* Fn)(void*);
     const auto count = [](uint8_t* slot) {
         uint8_t* list = *reinterpret_cast<uint8_t**>(slot + 0x10);
@@ -2190,8 +2217,53 @@ static bool DebrisCallsTo(uintptr_t va, uintptr_t target)
     Log("Signature mismatch at the debris call 0x%08X.", (unsigned)(va + g_delta));
     return false;
 }
+// Area loading waits for kept pieces and bodies (GitHub issue 4 follow-up, RESEARCH 37). Every object pins its model file
+// ([file+0x44] in FileReadManager) until it is deleted. When an enemy group is unloaded, 0x00ca5a30 reports "still unloading"
+// as long as such a file cannot go, and the room scheduler 0x00a4fb40 then starts no new room: the next area stayed missing
+// until a death cleared the scene. If that wait lasts half a second while we keep anything, everything kept is let go.
+static const uintptr_t VA_ROOM_GATE      = 0x00A4FCDA;   // CALL 0x00ca5a30 (ECX = 0x01dbe5d8) in the room scheduler
+static const uintptr_t VA_UNLOAD_PENDING = 0x00CA5A30;
+extern "C" { uintptr_t g_unloadPending = 0; }
+static int ReleaseKeptBodies();   // below, with the kept bodies
+static bool AnyKeptBody();
+static void ReleaseAllKept(const char* why)
+{
+    int cuts = 0, bodies = 0;
+    {
+        DebrisGuard guard;
+        cuts = g_evCount;
+        while (g_evCount > 0) EvictOldest();
+    }
+    bodies = ReleaseKeptBodies();
+    Log("%s: released %d kept cut(s) and %d kept body(ies).", why, cuts, bodies);
+}
+extern "C" int __cdecl RoomGateCheck(int pending)
+{
+    static int64_t since = 0;
+    if (!pending) { since = 0; return 0; }
+    const int64_t now = Now();
+    if (!since) since = now;
+    else if (now - since > g_freq.QuadPart / 2 && (g_evCount > 0 || AnyKeptBody())) {
+        ReleaseAllKept("Area load was waiting for kept pieces or bodies");
+        since = now;
+    }
+    return pending;
+}
+extern "C" __declspec(naked) void RoomGateHook()
+{
+    __asm {
+        call  dword ptr [g_unloadPending]
+        push  eax
+        call  RoomGateCheck
+        add   esp, 4
+        ret
+    }
+}
+
 static void InstallDebrisDeletes()
 {
+    g_unloadPending = VA_UNLOAD_PENDING + g_delta;
+    if (DebrisCallsTo(VA_ROOM_GATE, VA_UNLOAD_PENDING)) WriteCall(VA_ROOM_GATE, &RoomGateHook, 5);
     g_objDelete = VA_OBJ_DELETE + g_delta;
     int n = 0;
     for (const auto& c : kDebrisDeletes)
@@ -2325,6 +2397,22 @@ typedef void (__thiscall* CombatSetFn)(void*, uint32_t, int);
 typedef void (__thiscall* DropTargetFn)(void*);
 static CombatSetFn  g_combatSet = nullptr;
 static DropTargetFn g_dropTarget = nullptr;
+
+// Lets every kept body go: its next vanish call runs (RoomGateCheck). Returns how many there were.
+static int ReleaseKeptBodies()
+{
+    AcquireSRWLockExclusive(&g_corpseLock);
+    const int n = g_corpseCount;
+    for (int k = 0; k < n; ++k) {
+        void* obj = g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)];
+        if (g_corpseRelCount == (int)_countof(g_corpseReleased)) --g_corpseRelCount;
+        g_corpseReleased[g_corpseRelCount++] = obj;
+    }
+    g_corpseCount = 0;
+    ReleaseSRWLockExclusive(&g_corpseLock);
+    return n;
+}
+static bool AnyKeptBody() { return g_corpseCount > 0; }
 
 static void CorpseUnregister(uint8_t* obj)
 {
@@ -2644,6 +2732,8 @@ static void InstallCrashGuards()
 #include "inputwindow.inl"
 #include "camfollow.inl"
 #include "timesteps.inl"
+#include "intcounters.inl"
+#include "uicounters.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2806,6 +2896,8 @@ static void Install()
     InstallInputWindow(ini);
     InstallCamFollow(ini);
     InstallTimeSteps(ini);
+    InstallIntCounters(ini);
+    InstallUiCounters(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);
