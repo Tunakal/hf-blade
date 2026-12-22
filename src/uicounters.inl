@@ -30,11 +30,38 @@ HFB_UI_COUNTER(UiCounter90, 0x90)
 HFB_UI_COUNTER(UiCounter1F4, 0x1F4)
 HFB_UI_COUNTER(UiCounter14C, 0x14C)
 HFB_UI_COUNTER(UiCounter140, 0x140)
+HFB_UI_COUNTER(UiCounter114, 0x114)
+HFB_UI_COUNTER(UiCounterD8, 0xD8)
+HFB_UI_COUNTER(UiCounterE4, 0xE4)
+HFB_UI_COUNTER(UiCounter104, 0x104)
+HFB_UI_STORE(UiStore248, esi, 0x248)
+// "ADD [ECX+0x120], ESI" (ESI = 1)
+extern "C" __declspec(naked) void UiCounter120()
+{
+    __asm {
+        push  eax
+        mov   eax, dword ptr [g_counterStep]
+        add   dword ptr [ecx + 0x120], eax
+        pop   eax
+        ret
+    }
+}
+// "DEC EAX; MOV [ECX+0x200], EAX; JNS": the MOV. The JNS needs the sign of the new value (MOV and RET keep the flags).
+extern "C" __declspec(naked) void UiDown200()
+{
+    __asm {
+        inc   eax
+        sub   eax, dword ptr [g_counterStep]
+        mov   dword ptr [ecx + 0x200], eax
+        ret
+    }
+}
 HFB_UI_STORE(UiStore1D8, esi, 0x1D8)
 HFB_UI_STORE(UiStore46C, esi, 0x46C)
 HFB_UI_STORE(UiStore370, esi, 0x370)
 
-// op: the first two bytes (FF 86 = INC [ESI+off], 89 86 = MOV [ESI+off], EAX, 01 86 / 01 8E = ADD [ESI+off], EAX / ECX, which hold 1)
+// op: the first two bytes (FF 86 = INC [ESI+off], 89 86 = MOV [ESI+off], EAX, 01 86 / 8E / 96 / 9E / AE / BE = ADD [ESI+off], register that holds 1,
+// 01 B1 = ADD [ECX+off], ESI, 89 81 = MOV [ECX+off], EAX)
 // Not 0x009B854F: [EDI+0x548] is the selected row of the options menu, stepped once per press.
 static const struct { uintptr_t va; uint8_t op[2]; uint32_t off; void (*stub)(); } VA_UI_COUNTERS[] = {
     { 0x009AD8A8, { 0xFF, 0x86 }, 0x1B8, &UiCounter1B8 }, { 0x009AE2EA, { 0xFF, 0x86 }, 0x1DC, &UiCounter1DC },
@@ -48,6 +75,13 @@ static const struct { uintptr_t va; uint8_t op[2]; uint32_t off; void (*stub)();
     { 0x009AFA52, { 0x89, 0x86 }, 0x1D8, &UiStore1D8 },
     { 0x009BC222, { 0x89, 0x86 }, 0x46C, &UiStore46C },   { 0x009C38F4, { 0x89, 0x86 }, 0x370, &UiStore370 },
     { 0x00CECBB2, { 0x01, 0x86 }, 0x220, &UiCounter220 }, { 0x00CCEFCF, { 0x01, 0x8E }, 0xB0, &UiCounterB0 },   // BP wait; texts shown letter by letter
+    // section 42
+    { 0x00D2ACB2, { 0x01, 0xBE }, 0x114, &UiCounter114 }, { 0x00D2ADCA, { 0x01, 0xBE }, 0x114, &UiCounter114 },   // HUD part 0x00D2AC60: blink, wait
+    { 0x00D438DB, { 0x01, 0xAE }, 0xD8, &UiCounterD8 },   { 0x00D439C3, { 0x01, 0x9E }, 0x104, &UiCounter104 },   // item notice (3 s), the part after it
+    { 0x00D2646B, { 0x01, 0x9E }, 0xE4, &UiCounterE4 },   { 0x00D26542, { 0x01, 0x9E }, 0xE4, &UiCounterE4 },
+    { 0x00CD1797, { 0x01, 0x96 }, 0xB4, &UiCounterB4 },   { 0x00CD185E, { 0x01, 0x96 }, 0xB4, &UiCounterB4 },     // HUD icon blink
+    { 0x00CB53F7, { 0x01, 0xB1 }, 0x120, &UiCounter120 }, { 0x00CB5417, { 0x01, 0xB1 }, 0x120, &UiCounter120 },   // blink every second
+    { 0x00D1BB67, { 0x89, 0x86 }, 0x248, &UiStore248 },   { 0x00CCE8A2, { 0x89, 0x81 }, 0x200, &UiDown200 },      // bar roll-up (20), 5-frame hide
 };
 
 static void InstallUiCounters(const char* ini)
