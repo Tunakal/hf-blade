@@ -187,6 +187,11 @@ SITES.update({"FadeAAlpha": (0xEFA037, bytes.fromhex("D98670020000")), "FadeAR":
               "FadeB": (0xEE27AE, bytes.fromhex("D94010D8490C")), "FadeC": (0x9DA625, bytes.fromhex("D88E04050000")),
               "FadeBRgb": (0xEE27D2, bytes.fromhex("D9015FD88EEC000000D919D986F0000000D84904D95904D986F40000005ED84908D9590859C21000"))})
 
+# GEKKO's charge (rushblock.inl), two copies
+SITES.update({"RushDrain": (0xB65143, bytes.fromhex("298640090000")), "RushDrain2": (0x742F13, bytes.fromhex("298E40090000")),
+              "RushTimer": (0xB6516C, bytes.fromhex("8D51FF89964809000085C9")), "RushTimer2": (0x742F58, bytes.fromhex("8D48FF898E4809000085C0"))})
+RELOCATED.update({"RushEase": (0xB650D0, 0x163B728, 0x0D), "RushEase2": (0x742EA0, 0x163B728, 0x0D)})
+
 # Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
 

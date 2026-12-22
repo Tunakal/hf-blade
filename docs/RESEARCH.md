@@ -1440,3 +1440,13 @@ the two mode-table writes, and sets the interval to `IMMEDIATE` (or keeps `ONE` 
 The fullscreen back buffer is the desktop size (section 11), so the desktop's refresh rate is a valid mode.
 With display scaling the game can be told a smaller size; if the screen does not list that size at the desktop's
 rate, the refresh rate stays as the game sets it and only the interval changes.
+
+## 40. GEKKO's charge QTE (static, Gemini lane checked by me, 2026-12-22)
+
+- When a GEKKO charges and Raiden holds it off ("RushBlock"), the gauge `[esi+0x940]` starts at 100. A press adds 30, above 400 wins, below 0 loses.
+- Per rendered frame the game takes `[esi+0x944]` (starts at 2) off the gauge (`0x00b65143`) and counts `[esi+0x948]` down from 360 (`0x00b6516c`); when it
+  runs out the loss grows by 1 and the count restarts at 90. Without a press the gauge lasts 0.8 s at 60 fps and 0.2 s at 240. The shown gauge follows with a factor
+  of 1.3 x 0.1 per frame (`0x00b650d0`). A second copy of the code has the same three at `0x00742f13`, `0x00742f58` and `0x00742ea0`.
+- **Patch** (`[Fixes] QteFix`, `src/rushblock.inl`): whole 60 Hz ticks for both counters, `1 - 0.87 ^ scale` for the shown gauge. The loss also follows `QteEase`,
+  like the other mash gauges. `tests/test_rushblock.cpp` compares it with the game's own steps at five frame rates.
+- GEKKO's wire (`0x00b6e640`) counts presses and has no loss: nothing to fix there. Played on 2026-12-22, works.

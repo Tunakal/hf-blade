@@ -245,6 +245,7 @@ extern "C" __declspec(naked) void CamYawHook()
 static void UpdateCounterStep(float mult);   // framecounter.inl
 static void UpdateCamEase();                 // camfollow.inl
 static void UpdateTimeSteps();               // timesteps.inl
+static void UpdateRushBlock();               // rushblock.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -278,6 +279,7 @@ static void UpdateFrameScalars()
     } else { g_ticksSlow = 1; accSlow = 0.0; }
     UpdateCounterStep(mult);
     UpdateTimeSteps();   // after g_camScale and g_uiScale
+    UpdateRushBlock();
 }
 
 extern "C" {
@@ -2766,6 +2768,7 @@ static void InstallCrashGuards()
 #include "intcounters.inl"
 #include "uicounters.inl"
 #include "effectfade.inl"
+#include "rushblock.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2924,6 +2927,7 @@ static void Install()
 
     // Depends on LimiterHook updating g_qteDecay / g_ticks60 every frame.
     InstallQte(ini);
+    InstallRushBlock(ini);
     InstallSlowMo(ini);
     InstallInputWindow(ini);
     InstallCamFollow(ini);
