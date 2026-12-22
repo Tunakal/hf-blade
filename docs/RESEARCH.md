@@ -1500,3 +1500,14 @@ chapter without a fault (all sites matched); not every item was looked at, and w
 - `0x00b178ed` (em0040, ray test every 10 frames): the values 1 and 0 start different steps, so a repeated value would repeat a step. Not visible.
 - `0x0060f2b5`: in an event handler; whether it runs per frame is not shown.
 - `0x009b854f`, `0x009b8159`: options menu, stepped per key press.
+
+## 43. Findings of the audit of our own patches (static, 2026-12-22)
+
+- **Stick direction after a camera turn.** When the camera turns by more than about 174 degrees at once, the game sets `[player+0x37E8]` and keeps the
+  stick's direction while it is above 0. It lost 1 per rendered frame (`0x00b93acd`, copy `0x00a9a7b8`), so the hold was 4 times too short at 240 fps.
+  Now whole 60 Hz ticks (`src/intcounters.inl`).
+- **Slow-motion ramps of Blade Mode** (`0x00bc285a`, `0x00bc287c`, section 13): the patch used `k * mult`; the exact form is `1 - (1 - k) ^ mult`.
+  The step was about 4% too small at 240 fps. Now exact (`src/slowramp.inl`).
+- **F9 off** did not switch off everything: the hooks that read the multiplier themselves and the mash counters still used it, which showed when
+  the frame rate fell below 60. With F9 off they now see 1.0 and step by 1 per frame like the game. This matters for comparisons only.
+- Played on 2026-12-22 (one chapter, up to 360 fps, F9 off and on) without a fault; all sites matched.

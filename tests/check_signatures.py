@@ -163,10 +163,10 @@ assert len(LOOK_STEPS) >= 2
 def _int_counters():
     import os, re
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
-    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-4]), &", s)]
+    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-5]), &", s)]
 INT_COUNTERS = _int_counters()
-assert len(INT_COUNTERS) == 44
-SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E", b"\xFF\x8E")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
+assert len(INT_COUNTERS) == 46
+SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E", b"\xFF\x8E", b"\x89\x83")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
 # Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI+off], EAX, read from that file

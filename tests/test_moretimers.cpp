@@ -14,11 +14,13 @@ static void Log(const char*, ...) {}
 static void WriteCall(uintptr_t, const void*, size_t) {}
 static void WriteBytes(uintptr_t, const void*, size_t) {}
 template <class T> static T* At(uintptr_t va) { return reinterpret_cast<T*>(va); }
+extern "C" { uintptr_t g_multPtr = 0, g_lerpWorldResume = 0, g_lerpPlayerResume = 0; }
+#include "../src/slowramp.inl"
 #include "../src/moretimers.inl"
 #include "../src/intcounters.inl"
 #include "../src/uicounters.inl"
 
-static uint8_t obj[0x2000];
+static uint8_t obj[0x4000];
 static int32_t shown = 0;
 static int bad = 0;
 static int& I(int o) { return *reinterpret_cast<int*>(obj + o); }
@@ -279,6 +281,50 @@ static bool ActWait()   // em0010 0x00b3af80: 1 when the limit is met
     }
     return over != 0;
 }
+extern "C" __declspec(naked) void JustRet() { __asm { ret } }
+static float Ramp(float v, float target, bool player)   // v + (target - v) * k, k = 0.1
+{
+    float d = target - v, r = 0; uint16_t sw = 0; int regs = 0;
+    F(0x3430) = 0.1f;
+    __asm {
+        push  esi
+        lea   esi, obj
+        fninit
+        fld   d
+        mov   eax, 1
+        mov   ecx, 2
+        mov   edx, 4
+        cmp   player, 0
+        jne   p
+        call  LerpWorldHook
+        jmp   got
+    p:
+        call  LerpPlayerHook
+    got:
+        add   eax, ecx
+        add   eax, edx
+        mov   regs, eax
+        fstp  r
+        fnstsw sw
+        pop   esi
+    }
+    if (regs != 7 || (sw & 0x3841)) { ++bad; printf("FAIL ramp: registers or stack\n"); }
+    return v + r;
+}
+// Called through this pointer: the hook uses xmm registers, which the compiler does not see in the inline assembly of Ramp.
+static float (*volatile ramp)(float, float, bool) = Ramp;
+static bool StickHold()   // MOV EAX; TEST; JS; DEC; MOV
+{
+    __asm {
+        push  ebx
+        lea   ebx, obj
+        mov   eax, dword ptr [ebx + 0x37E8]
+        dec   eax
+        call  CounterDown37E8
+        pop   ebx
+    }
+    return I(0x37E8) <= 0;
+}
 static float px, py;
 static void Panel(float tx, float ty)
 {
@@ -324,6 +370,16 @@ static void Section42(float m)
     static float f; f = 0; check("fade", Frames(m, [] { f = MenuFade(f); return f > 9.999f; }), 10);
     px = 0; py = 300;
     check("panel", Frames(m, [] { Panel(200, 40); return px == 200 && py == 40; }), 42, 2.5f);
+    I(0x37E8) = 20;  check("stick", Frames(m, [] { g_ticksSlow = g_counterStep; return StickHold(); }), 20);
+    static float mult; mult = m; g_multPtr = uintptr_t(&mult);
+    g_lerpWorldResume = g_lerpPlayerResume = uintptr_t(&JustRet);
+    for (bool player : { false, true }) {   // 1.0 to 0.1 for 12 frames of 60 fps: the same value at every rate
+        float v = 1.0f, t = 0;
+        while (t < 11.999f) { v = ramp(v, 0.1f, player); t += m; }
+        const float want = 0.1f + 0.9f * powf(0.9f, t);
+        printf(" ramp %.4f", v);
+        if (fabsf(v - want) > 1e-4f) { ++bad; printf(" FAIL (%.4f)", want); }
+    }
     printf(" frames\n");
 }
 int main()
