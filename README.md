@@ -20,7 +20,7 @@ remaster-like experience:
 **[Wiki](https://github.com/Tunakal/hf-blade/wiki)**: installation, photo mode, every setting, troubleshooting.
 
 > Status: **work in progress.** Confirmed in game: 30, 120, 240 and 360 fps, the unlocked menus, 16:10,
-> supersampling, the Sundowner shield QTE, persistent bodies and debris (including objective progress
+> supersampling, the Sundowner and Armstrong fights at high fps, persistent bodies and debris (including objective progress
 > and zandatsu), the photo mode and its menu, the boss-weapon switch and the cheats. Ultrawide is
 > untested. Keep a backup of your save.
 
@@ -87,8 +87,8 @@ The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
    The automatic brightness no longer makes the game wait for the graphics card (a large gain with dgVoodoo).
    The start-up logos can be skipped.
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
-   slow-downs and hit-stop, jumps, the camera turn speed, stick moves such as forward, forward + attack,
-   menu auto-repeat and turning models in menus.
+   slow-downs and hit-stop, jumps, parry windows, the camera, stick moves such as forward, forward + attack,
+   about 2,500 timers, eases and attack decisions of enemies and the player, the HUD and the menus.
 3. **Wide screens.** The "1920x1080" option is rendered at your screen's size with an aspect-correct
    FOV. The HUD keeps its 16:9 proportions, and camera shake can be reduced.
 4. **Debris and bodies** of your last cuts and kills stay on the ground (GEKKOs still explode).
