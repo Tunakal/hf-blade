@@ -19,7 +19,10 @@ remaster-like experience:
 **[Download](https://github.com/Tunakal/hf-blade/releases/latest)** ·
 **[Wiki](https://github.com/Tunakal/hf-blade/wiki)**: installation, photo mode, every setting, troubleshooting.
 
-> Status: **work in progress.** Confirmed in game: 30, 120, 240 and 360 fps, the unlocked menus, 16:10,
+> Status: **work in progress.** HF Blade is still in development and isn't finished yet, so current versions may have critical bugs. I really love this
+> project, and I won't leave it until it's complete.
+>
+> Confirmed in game: 30, 120, 240 and 360 fps, the unlocked menus, 16:10,
 > supersampling, the Sundowner and Armstrong fights at high fps, persistent bodies and debris (including objective progress
 > and zandatsu), the photo mode and its menu, the boss-weapon switch and the cheats. Ultrawide is
 > untested. Keep a backup of your save.
