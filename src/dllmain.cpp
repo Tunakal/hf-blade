@@ -249,6 +249,7 @@ static void UpdateCamEase();                 // camfollow.inl
 static void UpdateTimeSteps();               // timesteps.inl
 static void UpdateRushBlock();               // rushblock.inl
 static void UpdateMoreTimers();              // moretimers.inl
+static void UpdateMoreSteps();               // moresteps.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -288,6 +289,7 @@ static void UpdateFrameScalars()
     UpdateTimeSteps();   // after g_camScale and g_uiScale
     UpdateRushBlock();
     UpdateMoreTimers();   // after g_uiScale
+    UpdateMoreSteps();
 }
 
 extern "C" {
@@ -2755,6 +2757,7 @@ static void InstallCrashGuards()
 #include "effectfade.inl"
 #include "rushblock.inl"
 #include "moretimers.inl"
+#include "moresteps.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2921,6 +2924,7 @@ static void Install()
     InstallIntCounters(ini);
     InstallUiCounters(ini);
     InstallMoreTimers(ini);
+    InstallMoreSteps(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);

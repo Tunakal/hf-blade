@@ -1511,3 +1511,58 @@ chapter without a fault (all sites matched); not every item was looked at, and w
 - **F9 off** did not switch off everything: the hooks that read the multiplier themselves and the mash counters still used it, which showed when
   the frame rate fell below 60. With F9 off they now see 1.0 and step by 1 per frame like the game. This matters for comparisons only.
 - Played on 2026-12-22 (one chapter, up to 360 fps, F9 off and on) without a fault; all sites matched.
+
+## 44. A sweep of the whole game code for frame-counted time (static, 2026-12-22)
+
+The earlier scans looked for fixed patterns (`field += constant`, one form of ease). This time a small symbolic executor followed every function of the
+game code (`0x00401000` to `0x00dd4000`; the engine part up to `0x00f90000` was listed too) and reported every value that is computed from its own old value
+without a time factor, whatever the instructions look like. Tools: `evidence/timing-audit/` (not in the repository).
+
+**Numbers.** 38,700 self-updates, 4,000 of them already scaled by the game. After removing loops, state numbers, counters without a limit and copies of the
+same code, 3,863 groups were classified by a first reviewer (Gemini Helium; a part again by Claude Sonnet, 84% the same answer). Everything called a timer
+went to a second, sceptical review with the state labels of the function; it refuted about 280 updates and left 236 open. Only updates that passed both were taken, and
+I read the list of these. The tool that picks the constant and the scaling was run on the 476 sites patched by hand before: same choice for 470, the
+other 6 are known special cases.
+
+**What was new:**
+- **Damping, `v *= 0.97` per frame** (100 sites): never searched before. Among them the player's own velocity in several states (`0x00b997d3`, `0x00ba327c`,
+  `0x00bc631f` and the DLC copies), enemies' speed, and recoil. At 240 fps they stopped about four times too soon.
+- **Eases and fixed steps** of enemies, bosses, camera and HUD that the old patterns missed: 408 sites.
+- **Whole-number waits** (150) with other instructions than before, blinking HUD parts, and the **hold time of a button** (15 frames, `0x00b7a4d2`,
+  `0x00b7a542`, `0x00b7a5c6`, `0x00b7a656`), which was over after 0.06 s at 240 fps.
+- **Dice rolls.** In many states an enemy rolls "attack now?" on every frame until it succeeds, for example 1% per frame at `0x004595f8`. At 240 fps it
+  rolled four times as often per second. 1,117 calls of the generators `0x00dde2d0` / `0x00dde300` that decide a branch in enemy and character code now repeat their result
+  for the same place and object within one 60 Hz tick. Random directions, effects and sounds are not touched.
+
+**Patch** (`src/timers2.inl`, generated; `src/moresteps.inl`):
+- 508 operands point at a scaled constant (as in section 34);
+- 210 places call a small stub. Kinds: count up or down by whole ticks; a store after DEC; "limit reached exactly" (`CMP; JNE`), where a frame without a tick goes on
+  as if the limit is not reached, so an event cannot fire twice; and `new = old + (new - old) * scale` for steps whose size is a variable;
+- the first step of a counter from 0 is taken at once, because code that tests for 0 (a sound, a set-up) must not run twice.
+- `[Fixes] EnemyTimingFix` and `[General] CounterFix` switch them like the older ones; `MoreTimingFix=0` or `EnemyDecisionFix=0` switches only this section off.
+
+**Checks.** `tests/test_moresteps.cpp` runs 206 stubs next to the game's own instructions on the same registers, memory and x87 stack: identical at 60 fps, and
+the right duration at 240 fps for the 191 that can be timed alone; the others are checked for the place where they go on. The constants picked by the tool (all but about 40 chosen by hand) were simulated with the game's own
+expression from 60 to 360 fps against the 60 fps result. The signature test compares all 1,835 sites with the exe.
+
+**First play (2026-12-22, two chapters)** was good, but the log and a question about the slider's flight after Sundowner showed several mistakes, now corrected:
+- three stubs at `0x005b1ff1` overwrote the patch of Armstrong's wreck attack (section 13), which then did not install. The signature test now compares all hooks;
+- five constants were arguments of a turn or animation call, not steps (`0x004e0909`, `0x006dc1c9`, `0x007e2ce9`, `0x0042e283`, `0x0042e6db`);
+- 14 updates had been dismissed as one-time because the state number is increased just before them, although the code falls through into the next state and stays
+  there (`0x004e1a51`, `0x00bc65c8`, `0x00bc65f2`, `0x0066f83e` and others).
+- **The slider ride after Sundowner was too slow** (the player compared it with a video of the original). The ride is `P470_QTE`, player state `0x00591550` (`RiseBuildPl`).
+  Its steering eases with `1 - 0.92 ^ step`, computed at the start of the function through the power function `0x00fdc1f0`, which the sweep did not know as a source
+  of time. Scaling it again (`0x0059192e` and two more) made the steering about four times too slow at 240 fps. Removed.
+- Every patched step with an unknown factor was then read again. Also removed: `0x005984e3` and `0x0065d3fc` (the factor contains time), 17 variable steps whose source could not be
+  seen, and five sites that are one step per **button press** (`+0xCFC` is "pressed", `0x00b7a7c0` counts presses): `0x00b85332`, `0x008c870d` (getting up by mashing was four times
+  as hard), `0x00c09124`, `0x00c0915f`, `0x00c0cf95`.
+- Two loaded constants had a second job: the 0.1 at `0x00592447` (slider height) and `0x008bf6ab` (aim) is an easing factor and also the dead zone of the stick, so the dead zone
+  became about 0.026 at 240 fps. The constants are the game's again; the results are scaled where they are stored (`0x00592455`, `0x008bf6d9`, `0x008bf746`). All 257 patched loads were
+  followed on the x87 stack for a second use.
+- The same check on the older tables found the camera transitions of section 34 (`0x00dd01b1`, `0x00dbdfaa`): `0.85 * getRate()^2 + 0.15` per frame. getRate() contains the multiplier, so
+  0.85 has to be divided by it, not multiplied. The move to the shoulder camera and to codec calls took about five times too long at 240 fps.
+
+**Left alone, on purpose:** 236 updates whose caller or step size cannot be seen in the code (helpers that add an argument, positions moved by a vector from elsewhere);
+counters of loading and of resource retries; input buffers that section 31 already covers; events that must happen on frame 1, 2, 5 of a sequence
+(`0x0042915b`, `0x0053c58f`, `0x00547523`); a one-time push at `0x0086701f` and copies; ray-test intervals of em0040. Uses of 1/60 as a constant and tests of the
+step against 1 were also listed: all are correct.

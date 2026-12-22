@@ -419,6 +419,13 @@ int main()
         printf("bar 100 -> 40 at ui scale %.2f: %.1f frames\n", ui, t);
         static float first = 0; if (ui == 1.0f) first = t; else if (fabsf(t - first) > 1.5f) { ++bad; printf("FAIL bar ease\n"); }
     }
+    // Camera transition (0x00DD01B1): counter += 0.85 * rate * rate + 0.15 per frame, rate = getRate() = mult * slow-motion
+    for (float slow : { 1.0f, 0.5f, 0.1f }) for (float m : { 1.0f, 0.5f, 0.25f, 0.1667f }) {
+        const float rate = m * slow; float c = 0, t = 0;
+        while (c < 30 && t < 1000) { c += (0.85f / m) * rate * rate + 0.15f * m; t += m; }
+        const float want = 30 / (0.85f * slow * slow + 0.15f);
+        if (fabsf(t - want) > 1.01f) { ++bad; printf("FAIL camera transition: slow %.1f mult %.3f: %.1f, not %.1f frames\n", slow, m, t, want); }
+    }
     printf(bad ? "%d failures\n" : "more timers: PASS\n", bad);
     return bad != 0;
 }

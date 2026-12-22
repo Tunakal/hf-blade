@@ -5,7 +5,7 @@
 
 // UI steps count 30 Hz frames in the game's 30 fps mode. kKeep and kGain are a smoothed turn speed, v = v * keep + target * gain;
 // angle += v: with keep^mult and mult * (1 - keep^mult) both the build-up and the turn speed are as at 60 fps.
-enum StepKind : uint8_t { kStep, kEase, kUiStep, kKeep, kGain, kUiEase };
+enum StepKind : uint8_t { kStep, kEase, kUiStep, kKeep, kGain, kUiEase, kUiKeep, kInverse };
 struct TimeStep { uintptr_t constVa; float value; StepKind kind; float now; };
 static TimeStep g_timeSteps[] = {
     { 0x0163B5E0, 1.0f, kStep, 1.0f },
@@ -30,7 +30,7 @@ static TimeStep g_timeSteps[] = {
     { 0x0163D2CC, 0.0299999993f, kUiStep, 0.0299999993f },
     { 0x0163D2F8, 6.0f, kUiStep, 6.0f },   // no user: 0x009B8159 is a one-time row gap of the options list, not a step
     { 0x0163D8F8, 0.0833333358f, kUiStep, 0.0833333358f },
-    { 0x0163DA18, 0.850000024f, kStep, 0.850000024f },
+    { 0x0163DA18, 0.850000024f, kInverse, 0.850000024f },   // times getRate() squared, which has mult in it twice: one of them must go
     { 0x0163DAD0, 0.150000006f, kStep, 0.150000006f },
     { 0x0163DAFC, 0.00100000005f, kUiStep, 0.00100000005f },
     { 0x0163DFA0, 0.00499999989f, kStep, 0.00499999989f },
@@ -190,18 +190,23 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     { 0x00CBADDB, 0xD9, 0x05, 66 }, { 0x00CBAE84, 0xD9, 0x05, 67 }, { 0x00CBAED4, 0xD9, 0x05, 67 }, { 0x00CBAF6A, 0xD9, 0x05, 68 }, { 0x00CBAFC2, 0xD9, 0x05, 68 },
 };
 
-static void UpdateTimeSteps()   // once per frame, after g_camScale
+static void ScaleStep(TimeStep& t)
 {
     const float m = g_camScale;
-    for (TimeStep& t : g_timeSteps) {
-        if (t.kind == kUiStep) t.now = t.value * g_uiScale;
-        else if (t.kind == kUiEase) t.now = g_uiScale == 1.0f ? t.value : 1.0f - powf(1.0f - t.value, g_uiScale);
-        else if (m == 1.0f) t.now = t.value;
-        else if (t.kind == kEase) t.now = 1.0f - powf(1.0f - t.value, m);
-        else if (t.kind == kKeep) t.now = powf(t.value, m);
-        else if (t.kind == kGain) t.now = m * (1.0f - powf(1.0f - t.value, m));
-        else t.now = t.value * m;
-    }
+    if (t.kind == kUiStep) t.now = t.value * g_uiScale;
+    else if (t.kind == kUiEase) t.now = g_uiScale == 1.0f ? t.value : 1.0f - powf(1.0f - t.value, g_uiScale);
+    else if (t.kind == kUiKeep) t.now = g_uiScale == 1.0f ? t.value : powf(t.value, g_uiScale);
+    else if (m == 1.0f) t.now = t.value;
+    else if (t.kind == kEase) t.now = 1.0f - powf(1.0f - t.value, m);
+    else if (t.kind == kKeep) t.now = powf(t.value, m);
+    else if (t.kind == kGain) t.now = m * (1.0f - powf(1.0f - t.value, m));
+    else if (t.kind == kInverse) t.now = t.value / m;
+    else t.now = t.value * m;
+}
+
+static void UpdateTimeSteps()   // once per frame, after g_camScale
+{
+    for (TimeStep& t : g_timeSteps) ScaleStep(t);
 }
 
 static void InstallTimeSteps(const char* ini)
