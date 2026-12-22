@@ -43,12 +43,13 @@ HFB_COUNTER_DOWN(CounterDown543C, 0x543C)
 HFB_COUNTER_DOWN(CounterDown55A4, 0x55A4)
 HFB_COUNTER_DOWN(CounterDown55A8, 0x55A8)
 HFB_COUNTER_UP(CounterUp940, 0x940)         // enemies: 30-frame wait before the next action
+HFB_COUNTER_UP(CounterUp944, 0x944)
 HFB_COUNTER_UP(CounterUp166C, 0x166C)       // bosses: gauge, +1 or -3 per frame, 0 to 120
 HFB_COUNTER_UP(CounterUp1750, 0x1750)
 HFB_COUNTER_DOWN3(CounterDown3_166C, 0x166C)
 HFB_COUNTER_DOWN3(CounterDown3_1750, 0x1750)
 
-// kind: 0 = MOV [ESI+off], EAX; 1 = INC [ESI+off]; 2 = ADD [ESI+off], -3
+// kind: 0 = MOV [ESI+off], EAX; 1 = INC [ESI+off]; 2 = ADD [ESI+off], -3; 3 = ADD [ESI+off], EBX (EBX = 1)
 static const struct { uintptr_t va; uint32_t off; uint8_t kind; void (*stub)(); } VA_INT_COUNTERS[] = {
     { 0x00BC0A40, 0x94C, 0, &CounterDown94C }, { 0x00BA6EA6, 0x94C, 0, &CounterDown94C }, { 0x0087994A, 0x94C, 0, &CounterDown94C },
     { 0x00A8B811, 0x730, 0, &CounterDown730 }, { 0x00A8FBF1, 0x730, 0, &CounterDown730 }, { 0x00A99061, 0x730, 0, &CounterDown730 },
@@ -60,6 +61,7 @@ static const struct { uintptr_t va; uint32_t off; uint8_t kind; void (*stub)(); 
     { 0x0085C72D, 0x5464, 0, &CounterDown5464 }, { 0x0085DBF5, 0x5428, 0, &CounterDown5428 }, { 0x0085DC06, 0x5438, 0, &CounterDown5438 },
     { 0x0085DC3A, 0x543C, 0, &CounterDown543C }, { 0x008A0D15, 0x55A4, 0, &CounterDown55A4 }, { 0x008A0D26, 0x55A8, 0, &CounterDown55A8 },
     { 0x00763F48, 0x940, 1, &CounterUp940 }, { 0x00B153D8, 0x940, 1, &CounterUp940 },
+    { 0x0066EACF, 0x940, 3, &CounterUp940 }, { 0x0066ED46, 0x944, 3, &CounterUp944 },
     { 0x005B8254, 0x166C, 1, &CounterUp166C }, { 0x00848F14, 0x1750, 1, &CounterUp1750 },
     { 0x005B826F, 0x166C, 2, &CounterDown3_166C }, { 0x00848F2F, 0x1750, 2, &CounterDown3_1750 },
 };
@@ -69,7 +71,7 @@ static void InstallIntCounters(const char* ini)
     if (!GetPrivateProfileIntA("Fixes", "EnemyTimingFix", 1, ini)) return;   // InstallTimeSteps logs it
     unsigned n = 0;
     for (const auto& c : VA_INT_COUNTERS) {
-        static const uint8_t kHead[3][2] = { { 0x89, 0x86 }, { 0xFF, 0x86 }, { 0x83, 0x86 } };
+        static const uint8_t kHead[4][2] = { { 0x89, 0x86 }, { 0xFF, 0x86 }, { 0x83, 0x86 }, { 0x01, 0x9E } };
         const uint8_t* p = At<uint8_t>(c.va);
         if (p[0] != kHead[c.kind][0] || p[1] != kHead[c.kind][1] || *reinterpret_cast<const uint32_t*>(p + 2) != c.off ||
             (c.kind == 2 && p[6] != 0xFD)) {

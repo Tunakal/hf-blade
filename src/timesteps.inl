@@ -5,7 +5,7 @@
 
 // UI steps count 30 Hz frames in the game's 30 fps mode. kKeep and kGain are a smoothed turn speed, v = v * keep + target * gain;
 // angle += v: with keep^mult and mult * (1 - keep^mult) both the build-up and the turn speed are as at 60 fps.
-enum StepKind : uint8_t { kStep, kEase, kUiStep, kKeep, kGain };
+enum StepKind : uint8_t { kStep, kEase, kUiStep, kKeep, kGain, kUiEase };
 struct TimeStep { uintptr_t constVa; float value; StepKind kind; float now; };
 static TimeStep g_timeSteps[] = {
     { 0x0163B5E0, 1.0f, kStep, 1.0f },
@@ -28,7 +28,7 @@ static TimeStep g_timeSteps[] = {
     { 0x0163D194, 0.0500000007f, kStep, 0.0500000007f },
     { 0x0163D194, 0.0500000007f, kUiStep, 0.0500000007f },
     { 0x0163D2CC, 0.0299999993f, kUiStep, 0.0299999993f },
-    { 0x0163D2F8, 6.0f, kUiStep, 6.0f },
+    { 0x0163D2F8, 6.0f, kUiStep, 6.0f },   // no user: 0x009B8159 is a one-time row gap of the options list, not a step
     { 0x0163D8F8, 0.0833333358f, kUiStep, 0.0833333358f },
     { 0x0163DA18, 0.850000024f, kStep, 0.850000024f },
     { 0x0163DAD0, 0.150000006f, kStep, 0.150000006f },
@@ -62,6 +62,11 @@ static TimeStep g_timeSteps[] = {
     { 0x018B8C70, 0.100000001f, kUiStep, 0.100000001f },
     { 0x018B8C78, 0.100000001f, kUiStep, 0.100000001f },
     { 0x018B8C8C, 0.100000001f, kUiStep, 0.100000001f },
+    { 0x0163CF7C, 0.400000006f, kUiStep, 0.400000006f },   // 54: UI manager's third alpha, fast step (added by hand)
+    { 0x0163DBA4, 0.0111111114f, kStep, 0.0111111114f },   // 55 to 58: section 41
+    { 0x0163CB1C, 0.25f, kEase, 0.25f },
+    { 0x0163B728, 0.100000001f, kUiEase, 0.100000001f },
+    { 0x0163B5E4, 0.5f, kUiStep, 0.5f },
 };
 // address, opcode bytes (D8 25 FSUB, D8 05 FADD, D8 0D FMUL, D9 05 FLD), index into g_timeSteps
 static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] = {
@@ -109,7 +114,7 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     { 0x008C277A, 0xD8, 0x0D, 30 }, { 0x008C2F55, 0xD8, 0x25, 0 }, { 0x008CA1B0, 0xD8, 0x25, 0 }, { 0x008CADB5, 0xD8, 0x25, 0 }, { 0x008CE102, 0xD8, 0x25, 0 },
     { 0x008D056C, 0xD8, 0x25, 0 }, { 0x00996AD1, 0xD8, 0x25, 19 }, { 0x009A4485, 0xD8, 0x05, 5 }, { 0x009A457A, 0xD8, 0x25, 5 }, { 0x009A72FE, 0xD8, 0x25, 21 },
     { 0x009A739F, 0xD8, 0x05, 21 }, { 0x009A73D5, 0xD8, 0x25, 21 }, { 0x009A7406, 0xD8, 0x05, 21 }, { 0x009A8CC9, 0xD8, 0x25, 5 }, { 0x009AAAF1, 0xD8, 0x05, 5 },
-    { 0x009AAB3D, 0xD8, 0x25, 5 }, { 0x009B1D4F, 0xD8, 0x05, 5 }, { 0x009B1D95, 0xD8, 0x25, 5 }, { 0x009B7939, 0xD8, 0x05, 5 }, { 0x009B8159, 0xD8, 0x05, 20 },
+    { 0x009AAB3D, 0xD8, 0x25, 5 }, { 0x009B1D4F, 0xD8, 0x05, 5 }, { 0x009B1D95, 0xD8, 0x25, 5 }, { 0x009B7939, 0xD8, 0x05, 5 },
     { 0x009B8D8B, 0xD8, 0x05, 5 }, { 0x009BFA0C, 0xD8, 0x05, 5 }, { 0x009BFAD7, 0xD8, 0x25, 5 }, { 0x009BFBD1, 0xD8, 0x05, 5 }, { 0x009BFCAC, 0xD8, 0x25, 5 },
     { 0x009C022D, 0xD8, 0x05, 1 }, { 0x009C0545, 0xD8, 0x25, 5 }, { 0x009C0666, 0xD8, 0x05, 5 }, { 0x009C0A56, 0xD8, 0x05, 34 }, { 0x00A8FA62, 0xD8, 0x25, 0 },
     { 0x00A99090, 0xD8, 0x25, 0 }, { 0x00AE1672, 0xD8, 0x25, 0 }, { 0x00AEA600, 0xD8, 0x25, 11 }, { 0x00AEAAA0, 0xD8, 0x25, 11 }, { 0x00B08F06, 0xD8, 0x05, 28 },
@@ -148,6 +153,16 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     { 0x00DC7460, 0xD8, 0x0D, 8 }, { 0x00DC7468, 0xD8, 0x0D, 37 }, { 0x00DC750C, 0xD8, 0x0D, 8 }, { 0x00DC7514, 0xD8, 0x0D, 37 }, { 0x00DC772F, 0xD8, 0x05, 0 },
     { 0x00DC7817, 0xD8, 0x05, 0 }, { 0x00DCF7B9, 0xD8, 0x05, 0 }, { 0x00DCFB3D, 0xD8, 0x05, 0 }, { 0x00DD01B1, 0xD8, 0x0D, 22 }, { 0x00DD01B7, 0xD8, 0x05, 23 },
     { 0x00DD0652, 0xD8, 0x25, 3 }, { 0x00DD082B, 0xD8, 0x0D, 4 }, { 0x00DD084B, 0xD8, 0x25, 0 }, { 0x00DD0CBD, 0xD8, 0x0D, 15 }, { 0x00DD14BA, 0xD8, 0x05, 0 },
+    // Added by hand (2026-12-21): the UI manager 0x01DC2010 steps a third global alpha [+0x3C] (= [0x1DC204C], multiplied into every
+    // layout's alpha at 0x00CCA821) by 0.2, or 0.4 with flag 0x4000, per frame in 0x00D1E1E0, next to the two 0.066 fades above.
+    { 0x00D1E310, 0xD9, 0x05, 54 }, { 0x00D1E318, 0xD9, 0x05, 7 }, { 0x00D1E346, 0xD9, 0x05, 54 }, { 0x00D1E34E, 0xD9, 0x05, 7 },
+    // Added by hand (2026-12-22, section 41): a value of the player that moves 0.05 towards its target, the wait of items before they
+    // bounce again, the fade of the "_DEB" layers of cut pieces, the ease of the Blade Mode state (three characters), the HUD bars.
+    { 0x00BF2880, 0xD8, 0x05, 17 }, { 0x00BF28B0, 0xD8, 0x25, 17 }, { 0x00AA2199, 0xD8, 0x05, 17 }, { 0x00AA21C9, 0xD8, 0x25, 17 },
+    { 0x005ECF6C, 0xD8, 0x05, 0 }, { 0x005ED105, 0xD8, 0x05, 0 }, { 0x005ED2B6, 0xD8, 0x05, 0 }, { 0x005ED562, 0xD8, 0x05, 0 }, { 0x005ED955, 0xD8, 0x05, 0 },
+    { 0x005DAD3D, 0xD8, 0x25, 55 }, { 0x005DDD3D, 0xD8, 0x25, 55 }, { 0x005DE060, 0xD8, 0x25, 55 }, { 0x005DE70B, 0xD8, 0x25, 55 }, { 0x005E684A, 0xD8, 0x25, 55 },
+    { 0x00BE4F5E, 0xD8, 0x0D, 56 }, { 0x0089B361, 0xD8, 0x0D, 56 }, { 0x008CCCA5, 0xD8, 0x0D, 56 },
+    { 0x00CED02B, 0xD8, 0x0D, 57 }, { 0x00CED5F5, 0xD8, 0x0D, 57 }, { 0x00CED031, 0xD9, 0x05, 58 }, { 0x00CED5FB, 0xD9, 0x05, 58 },
 };
 
 static void UpdateTimeSteps()   // once per frame, after g_camScale
@@ -155,6 +170,7 @@ static void UpdateTimeSteps()   // once per frame, after g_camScale
     const float m = g_camScale;
     for (TimeStep& t : g_timeSteps) {
         if (t.kind == kUiStep) t.now = t.value * g_uiScale;
+        else if (t.kind == kUiEase) t.now = g_uiScale == 1.0f ? t.value : 1.0f - powf(1.0f - t.value, g_uiScale);
         else if (m == 1.0f) t.now = t.value;
         else if (t.kind == kEase) t.now = 1.0f - powf(1.0f - t.value, m);
         else if (t.kind == kKeep) t.now = powf(t.value, m);
@@ -169,7 +185,8 @@ static void InstallTimeSteps(const char* ini)
     if (!game) Log("Enemy timers: off (EnemyTimingFix=0).");
     unsigned n = 0;
     for (const auto& s : VA_TIME_STEPS) {
-        if (!(g_timeSteps[s.step].kind == kUiStep ? ui : game)) continue;
+        const StepKind kind = g_timeSteps[s.step].kind;
+        if (!(kind == kUiStep || kind == kUiEase ? ui : game)) continue;
         const uint8_t* p = At<uint8_t>(s.va);
         const uint32_t operand = *reinterpret_cast<const uint32_t*>(p + 2);
         if (p[0] != s.op || p[1] != s.modrm || operand != uint32_t(g_timeSteps[s.step].constVa + g_delta)) {

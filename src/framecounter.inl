@@ -61,6 +61,25 @@ extern "C" __declspec(naked) void TextScrambleHook()
     }
 }
 
+// The same effect for multi-line texts (the main-menu items TITEL_SEL_xx are this kind, "type 3"): 0x00CCD4B0 steps one
+// counter per line with CMP [ESI+0xC],EBP / JL +2 / INC [EDI] at 0x00CCD524 (7 bytes; the line loop jumps back to 0x00CCD524).
+// The hook does the same test and adds the original UI frames of this frame. The next instruction (MOV) sets no flags we need.
+static const uintptr_t VA_TEXT_SCRAMBLE_LINES = 0x00CCD524;
+static const uint8_t kTextScrambleLinesOrig[] = { 0x39, 0x6E, 0x0C, 0x7C, 0x02, 0xFF, 0x07 };
+extern "C" __declspec(naked) void TextScrambleLinesHook()
+{
+    __asm {
+        cmp   dword ptr [esi + 0x0C], ebp
+        jl    skip
+        push  eax
+        mov   eax, dword ptr [g_counterStep]
+        add   dword ptr [edi], eax
+        pop   eax
+    skip:
+        ret
+    }
+}
+
 extern "C" int __cdecl FrameCounterImpl(int* count, int limit, uintptr_t ret)
 {
     const uint32_t call = uint32_t(ret - g_delta - 5);
@@ -181,6 +200,10 @@ static void InstallFrameCounter(const char* ini)
         if (Matches("TextScramble", VA_TEXT_SCRAMBLE, kTextScrambleOrig, sizeof kTextScrambleOrig)) {
             WriteCall(VA_TEXT_SCRAMBLE, &TextScrambleHook, sizeof kTextScrambleOrig);
             Log("Menu text: letters settle in real time.");
+        }
+        if (Matches("TextScrambleLines", VA_TEXT_SCRAMBLE_LINES, kTextScrambleLinesOrig, sizeof kTextScrambleLinesOrig)) {
+            WriteCall(VA_TEXT_SCRAMBLE_LINES, &TextScrambleLinesHook, sizeof kTextScrambleLinesOrig);
+            Log("Menu text: multi-line texts (main menu items) settle in real time.");
         }
     }
     g_logCounters = GetPrivateProfileIntA("General", "LogCounters", 0, ini);

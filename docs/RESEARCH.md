@@ -1270,7 +1270,7 @@ A scan of the whole `.text` looked for `field += constant` and `field += (target
   Each operand points at `c * mult`, or `1 - (1 - k)^mult` for eases. At 60 fps and with F9 this is the original constant.
 - One example of each group (field and constant) was read; the others in a group are the same code for another enemy.
 - **Left out on purpose:** whole-number countdowns in enemy code (many count shots or hits, not time), steps that run once per event,
-  the fade of cut pieces (`0x005dad36`, `0x005ddd37`, `0x005de05a` and copies: section 14 depends on them), and `+0xCC` in Blade Mode.
+  the fade of cut pieces (`0x005dad36`, `0x005ddd37`, `0x005de05a` and copies; patched later, see section 41), and `+0xCC` in Blade Mode.
 - Zandatsu spine: `0x00ae41a3` and `0x00ae44d9` pass getRate() as an animation speed, which is scaled by mult again. They now use
   the stub of section 13, cause 1 (`BladeModeFix`).
 - **Turning in Blade Mode** (issue 4: camera and Raiden turn too fast): `0x00bd5f40` (Raiden), `0x0088fce0` (Sam) and `0x008c2610` (Wolf) read the aim
@@ -1297,6 +1297,10 @@ A scan of the whole `.text` looked for `field += constant` and `field += (target
 - **Menu text:** the scrambled letters settle by a frame counter (`+0xECC`, 3 frames per letter plus 12), advanced at `0x00cb195c`. It now counts the
   original UI frames (30 Hz in the game's 30 fps mode), under `CounterFix`. The shown letter is taken from the text itself at
   `(counter + position) mod length` (`0x00d1ea7c`), so no random numbers are involved.
+  Multi-line texts are a second class ("type 3"; the main-menu items `TITEL_SEL_xx` set through `0x00cf9770`, which only accepts type 3) with one
+  counter per line, stepped by `INC [EDI]` at `0x00ccd529` in `0x00ccd4b0`; their draw is `0x00d1e780` (the `0x00d1ea7c` above belongs to it). The
+  `CMP / JL / INC` at `0x00ccd524` (7 bytes) now goes through `TextScrambleLinesHook`, which adds the same UI frames. Confirmed in game 2026-12-21:
+  the main-menu items settle as at 30 fps. Found by three parallel read-only reviews (two reached `0x00ccd529` independently), checked against the listing.
 - **Menu ramps:** 68 fades and slides by a small constant that are clamped right after (`CounterFix`), and 24 more call sites of the HUD frame
   counter (section 32). `0x00cef7ca` (exact test for 0x23) and `0x00d26729` stay as they are.
 - A simulation of these rules from 30 to 360 fps gives the 60 fps result at each rate. Signature test passes. In game (player, 2026-12-20): the
@@ -1326,6 +1330,9 @@ An audit of 308 more groups of per-frame steps. Most are shots, hits, indexes or
   about 60 with F9 off (2.0 at 30 fps) and 54 to 59 with it on. The rest are counters of single screens.
 - **Patch** (`[General] CounterFix`): 19 whole-number counters (`src/uicounters.inl`: opening steps of 8 and 13 frames, waits of 4 to 60) and 17 decimal ones
   (`src/timesteps.inl`, UI steps). All count the original UI frames, 30 Hz in the 30 fps mode. Not yet tested in game.
+- **Two of them were wrong and are out again (2026-12-22):** `0x009b854f` stores the selected row of the options menu (`[edi+0x548]`, one step per press of
+  Down), and `0x009b8159` adds a one-time 6 px row gap when that list scrolls (50 instead of 44). With them the bar and the list moved while the real row
+  stayed at 0, so Up did nothing. 18 whole-number and 16 decimal ones are left.
 - Left alone: `0x00cf7ea8` and `0x00d384ce` (they count finished items), `0x00d3d34c` (a table index), `0x00984d3e`, `0x00cefa19` (3-byte `INC`).
 - **Forced clear:** `0x00d8c1d0` watches four heaps of the cutting system (Havok `0x01b7c218`, cut data `0x01b7f860`, scene work `0x01b7bd48`, cut work
   `0x01b7c060`) and sets DebrisManager `+0x898` when one is nearly full. Object pieces then delete themselves at `0x005dda6e`, kept ones too, because that
@@ -1362,6 +1369,27 @@ Reported by a player: with Ultimate ASI Loader and Frouk's Mod Loader (Nexus mod
 - Install note: Ultimate ASI Loader must not be named `dinput8.dll` (that is HF Blade). The game imports `WINMM.dll` and `XINPUT1_3.dll`, so either name
   works. The Mod Loader zip ships its own `dinput8.dll` (Ultimate ASI Loader 9.7.2) and says to overwrite, which removes HF Blade.
 - Probe: `evidence/re/probes/frida_msgbox_stack.js` (call stack of any message box).
+
+## 39. Hit blood and sparks fading too fast (measured with Frida, then static, 2026-12-22)
+
+Effects do not all count time the same way. The particle fade `0x00ef9d70` has two branches:
+
+- the normal one uses the effect's time step (`+0x110`);
+- one for flagged effects multiplies alpha (`+0x25C`) and colour (`+0x250..258`) by a constant once per **update**
+  (`0x00efa037`, `0x00efa065`, `0x00efa077`, `0x00efa089`). An effect dies when its alpha is below 0.01 (`0x00efa0b2`).
+
+`0x00ee2540` (`0x00ee27ae`, `0x00ee27d2`) and `0x009da500` (`0x009da625`) do the same. The branch runs when bit 0 of `+0x3F` or
+`0x2000` of `+0x30` is set; `0x009cddb0` sets the second from a player state. Such effects ignore slow motion.
+
+Measured on 1637 effect types, about 150 fps against F9, in 60 Hz frames: the blood spurt of a hit lived 11.7 instead of 23, its
+clouds 21.8 instead of 35 and 10.8 instead of 16, its sparks 20 instead of 37. The number of updates was the same in both.
+
+**Fix** (`effectfade.inl`): constant -> constant ^ frame multiplier, at the seven places above. The exponent is the frame multiplier and
+not `+0x110`, so slow motion does not change. At 60 fps and with F9 the constant is used as it is. Not used with `EffectTimingFix=1`,
+which updates effects at 60 Hz. `tests/test_effectfade.cpp` runs the hooks outside the game. In a recording of both modes (2026-12-22)
+hit blood lasts about as long with the mod as with F9.
+
+Not covered: blood lying on the floor (section 18, open).
 
 ## Goals (player list, 2026-11-12/13)
 
@@ -1412,3 +1440,36 @@ the two mode-table writes, and sets the interval to `IMMEDIATE` (or keeps `ONE` 
 The fullscreen back buffer is the desktop size (section 11), so the desktop's refresh rate is a valid mode.
 With display scaling the game can be told a smaller size; if the screen does not list that size at the desktop's
 rate, the refresh rate stays as the game sets it and only the interval changes.
+
+## 40. GEKKO's charge QTE (static, Gemini lane checked by me, 2026-12-22)
+
+- When a GEKKO charges and Raiden holds it off ("RushBlock"), the gauge `[esi+0x940]` starts at 100. A press adds 30, above 400 wins, below 0 loses.
+- Per rendered frame the game takes `[esi+0x944]` (starts at 2) off the gauge (`0x00b65143`) and counts `[esi+0x948]` down from 360 (`0x00b6516c`); when it
+  runs out the loss grows by 1 and the count restarts at 90. Without a press the gauge lasts 0.8 s at 60 fps and 0.2 s at 240. The shown gauge follows with a factor
+  of 1.3 x 0.1 per frame (`0x00b650d0`). A second copy of the code has the same three at `0x00742f13`, `0x00742f58` and `0x00742ea0`.
+- **Patch** (`[Fixes] QteFix`, `src/rushblock.inl`): whole 60 Hz ticks for both counters, `1 - 0.87 ^ scale` for the shown gauge. The loss also follows `QteEase`,
+  like the other mash gauges. `tests/test_rushblock.cpp` compares it with the game's own steps at five frame rates.
+- GEKKO's wire (`0x00b6e640`) counts presses and has no loss: nothing to fix there. Played on 2026-12-22, works.
+
+## 41. More frame-counted timers (static, Gemini lanes checked by me, 2026-12-22)
+
+Each of these ran once per rendered frame. The code around every site was read. Played on 2026-12-22
+without a fault, but not every item was looked at on its own.
+
+| What | Sites | Per frame | Now |
+|---|---|---|---|
+| em0040, two waits of 30 frames | `0x0066eacf`, `0x0066ed46` | `ADD [ESI+0x940 / 0x944], EBX` (EBX = 1) | whole 60 Hz ticks |
+| BP count on the HUD: wait, roll | `0x00cecbb2`; `0x00cecc18`, `0x00cecc75` | +1; 1, 11, 111 or 1111 by size | whole UI ticks |
+| HUD bars: ease, smallest step, wait of the trailing part | `0x00ced02b`, `0x00ced5f5`; `0x00ced031`, `0x00ced5fb`; `0x00ced225`, `0x00ced9a4` | 0.1; 0.5; -1 | UI time |
+| Text shown letter by letter (which screens: unknown) | `0x00ccefcf` | +1 | whole UI ticks |
+| Blade Mode state of Raiden, Sam, Wolf: countdown from 10 at `+0x8C`, ease | `0x00be4f2c`, `0x0089b32f`, `0x008ccc73`; `0x00be4f5e`, `0x0089b361`, `0x008ccca5` | -1; 0.25 | real time |
+| Player value `+0x3BAC` moving to its target | `0x00bf2880`, `0x00bf28b0`, `0x00aa2199`, `0x00aa21c9` | 0.05 | real time |
+| Items: wait before the next bounce | `0x005ecf6c`, `0x005ed105`, `0x005ed2b6`, `0x005ed562`, `0x005ed955` | +1 | real time |
+| Fade of the `_DEB` / `_DEB0` layers of cut pieces | `0x005dad3d`, `0x005ddd3d`, `0x005de060`, `0x005de70b`, `0x005e684a` | 1/90 | real time |
+
+- The piece fade only changes the alpha of those layers, not the age `+0x884` that section 14 works with, so section 14 does not depend on it.
+- **Left alone:** `+0x30` of the same Blade Mode state (`0x00be4d65` and copies). It is compared with 1.0 only to skip the first frame, it is not a time.
+- **Own mistake fixed:** the menu model viewers used the bare multiplier, which is in 60 Hz units on the variable path of the 30 fps mode, so they would
+  turn twice as fast there. They now follow `g_uiScale`.
+- Tables: `src/timesteps.inl`, `src/intcounters.inl`, `src/uicounters.inl`; hooks: `src/moretimers.inl`. `EnemyTimingFix` and `CounterFix` switch them.
+  `tests/test_moretimers.cpp` runs the hooks at five frame rates against the game's own steps.
