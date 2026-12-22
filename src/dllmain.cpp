@@ -240,6 +240,8 @@ extern "C" __declspec(naked) void CamYawHook()
     }
 }
 
+extern "C" { uintptr_t g_multPtr = 0; }   // the game's frame multiplier (relocated), or a fixed 1.0 with F9 off
+
 // Called once per frame. The game computes the multiplier at the start of the next frame;
 // using the latest value is accurate to within one frame.
 static void UpdateCounterStep(float mult);   // framecounter.inl
@@ -260,12 +262,17 @@ static void UpdateFrameScalars()
     g_camScale = scale ? mult : 1.0f;
     g_carrySlow = 0.024f * g_camScale;
     UpdateCamEase();
-    g_qteDecay = 0.01f * mult * ease;
-    acc += mult;
+    // F9 off: every hook sees 1.0 and the counters step by 1 per frame, as in the game.
+    static float one = 1.0f;
+    const uintptr_t multAt = g_hfrOn ? 0x01BE942C + g_delta : reinterpret_cast<uintptr_t>(&one);
+    if (g_multPtr) g_multPtr = multAt;
+    const float stepMult = g_hfrOn ? mult : 1.0f;
+    g_qteDecay = 0.01f * stepMult * ease;
+    acc += stepMult;
     const int ticks = int(acc);
     acc -= ticks;
     g_ticks60 = ticks;
-    accDecay += double(mult) * ease;
+    accDecay += double(stepMult) * ease;
     const int decayTicks = int(accDecay);
     accDecay -= decayTicks;
     g_ticksDecay = decayTicks;
@@ -284,7 +291,6 @@ static void UpdateFrameScalars()
 }
 
 extern "C" {
-    uintptr_t g_multPtr = 0;        // relocated address of the game's frame multiplier
     uintptr_t g_getRateAddr = 0;
     uintptr_t g_lerpWorldResume = 0, g_lerpPlayerResume = 0;
 }
@@ -322,29 +328,7 @@ extern "C" __declspec(naked) void StepDivNoMult()
     }
 }
 
-extern "C" __declspec(naked) void LerpWorldHook()
-{
-    __asm {
-        fmul  dword ptr [esi + 0x3430]
-        push  eax
-        mov   eax, dword ptr [g_multPtr]
-        fmul  dword ptr [eax]
-        pop   eax
-        jmp   dword ptr [g_lerpWorldResume]
-    }
-}
-
-extern "C" __declspec(naked) void LerpPlayerHook()
-{
-    __asm {
-        fmul  dword ptr [esi + 0x3430]
-        push  eax
-        mov   eax, dword ptr [g_multPtr]
-        fmul  dword ptr [eax]
-        pop   eax
-        jmp   dword ptr [g_lerpPlayerResume]
-    }
-}
+#include "slowramp.inl"
 
 // Replaces "FMUL dword [ESI+0x338C]" (CALL + NOP). Scales the per-frame drain by min(mult, g_multCap):
 // real-time above 60 fps and with a target below 60, otherwise unchanged.
