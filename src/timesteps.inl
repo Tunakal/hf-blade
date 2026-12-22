@@ -62,6 +62,7 @@ static TimeStep g_timeSteps[] = {
     { 0x018B8C70, 0.100000001f, kUiStep, 0.100000001f },
     { 0x018B8C78, 0.100000001f, kUiStep, 0.100000001f },
     { 0x018B8C8C, 0.100000001f, kUiStep, 0.100000001f },
+    { 0x0163CF7C, 0.400000006f, kUiStep, 0.400000006f },   // 54: UI manager's third alpha, fast step (added by hand)
 };
 // address, opcode bytes (D8 25 FSUB, D8 05 FADD, D8 0D FMUL, D9 05 FLD), index into g_timeSteps
 static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] = {
@@ -148,6 +149,9 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     { 0x00DC7460, 0xD8, 0x0D, 8 }, { 0x00DC7468, 0xD8, 0x0D, 37 }, { 0x00DC750C, 0xD8, 0x0D, 8 }, { 0x00DC7514, 0xD8, 0x0D, 37 }, { 0x00DC772F, 0xD8, 0x05, 0 },
     { 0x00DC7817, 0xD8, 0x05, 0 }, { 0x00DCF7B9, 0xD8, 0x05, 0 }, { 0x00DCFB3D, 0xD8, 0x05, 0 }, { 0x00DD01B1, 0xD8, 0x0D, 22 }, { 0x00DD01B7, 0xD8, 0x05, 23 },
     { 0x00DD0652, 0xD8, 0x25, 3 }, { 0x00DD082B, 0xD8, 0x0D, 4 }, { 0x00DD084B, 0xD8, 0x25, 0 }, { 0x00DD0CBD, 0xD8, 0x0D, 15 }, { 0x00DD14BA, 0xD8, 0x05, 0 },
+    // Added by hand (2026-12-21): the UI manager 0x01DC2010 steps a third global alpha [+0x3C] (= [0x1DC204C], multiplied into every
+    // layout's alpha at 0x00CCA821) by 0.2, or 0.4 with flag 0x4000, per frame in 0x00D1E1E0, next to the two 0.066 fades above.
+    { 0x00D1E310, 0xD9, 0x05, 54 }, { 0x00D1E318, 0xD9, 0x05, 7 }, { 0x00D1E346, 0xD9, 0x05, 54 }, { 0x00D1E34E, 0xD9, 0x05, 7 },
 };
 
 static void UpdateTimeSteps()   // once per frame, after g_camScale
