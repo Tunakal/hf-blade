@@ -181,6 +181,12 @@ assert len(UI_COUNTERS) == 18
 assert 0x9B854F not in [c[0] for c in UI_COUNTERS] and 0x9B8159 not in [t[0] for t in TIME_STEPS]
 SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
 
+# Effect fade-out (effectfade.inl)
+SITES.update({"FadeAAlpha": (0xEFA037, bytes.fromhex("D98670020000")), "FadeAR": (0xEFA065, bytes.fromhex("D987EC000000")),
+              "FadeAG": (0xEFA077, bytes.fromhex("D987F0000000")), "FadeAB": (0xEFA089, bytes.fromhex("D987F4000000")),
+              "FadeB": (0xEE27AE, bytes.fromhex("D94010D8490C")), "FadeC": (0x9DA625, bytes.fromhex("D88E04050000")),
+              "FadeBRgb": (0xEE27D2, bytes.fromhex("D9015FD88EEC000000D919D986F0000000D84904D95904D986F40000005ED84908D9590859C21000"))})
+
 # Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
 

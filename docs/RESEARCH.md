@@ -1370,6 +1370,27 @@ Reported by a player: with Ultimate ASI Loader and Frouk's Mod Loader (Nexus mod
   works. The Mod Loader zip ships its own `dinput8.dll` (Ultimate ASI Loader 9.7.2) and says to overwrite, which removes HF Blade.
 - Probe: `evidence/re/probes/frida_msgbox_stack.js` (call stack of any message box).
 
+## 39. Hit blood and sparks fading too fast (measured with Frida, then static, 2026-12-22)
+
+Effects do not all count time the same way. The particle fade `0x00ef9d70` has two branches:
+
+- the normal one uses the effect's time step (`+0x110`);
+- one for flagged effects multiplies alpha (`+0x25C`) and colour (`+0x250..258`) by a constant once per **update**
+  (`0x00efa037`, `0x00efa065`, `0x00efa077`, `0x00efa089`). An effect dies when its alpha is below 0.01 (`0x00efa0b2`).
+
+`0x00ee2540` (`0x00ee27ae`, `0x00ee27d2`) and `0x009da500` (`0x009da625`) do the same. The branch runs when bit 0 of `+0x3F` or
+`0x2000` of `+0x30` is set; `0x009cddb0` sets the second from a player state. Such effects ignore slow motion.
+
+Measured on 1637 effect types, about 150 fps against F9, in 60 Hz frames: the blood spurt of a hit lived 11.7 instead of 23, its
+clouds 21.8 instead of 35 and 10.8 instead of 16, its sparks 20 instead of 37. The number of updates was the same in both.
+
+**Fix** (`effectfade.inl`): constant -> constant ^ frame multiplier, at the seven places above. The exponent is the frame multiplier and
+not `+0x110`, so slow motion does not change. At 60 fps and with F9 the constant is used as it is. Not used with `EffectTimingFix=1`,
+which updates effects at 60 Hz. `tests/test_effectfade.cpp` runs the hooks outside the game. In a recording of both modes (2026-12-22)
+hit blood lasts about as long with the mod as with F9.
+
+Not covered: blood lying on the floor (section 18, open).
+
 ## Goals (player list, 2026-11-12/13)
 
 Done or mostly done: resolution and wide screen, quick boss-weapon switch, up to 360 Hz, photo mode.
