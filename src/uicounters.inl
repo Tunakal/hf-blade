@@ -34,7 +34,7 @@ HFB_UI_STORE(UiStore1D8, esi, 0x1D8)
 HFB_UI_STORE(UiStore46C, esi, 0x46C)
 HFB_UI_STORE(UiStore370, esi, 0x370)
 
-// op: the first two bytes (FF 86 = INC [ESI+off], 89 86 = MOV [ESI+off], EAX)
+// op: the first two bytes (FF 86 = INC [ESI+off], 89 86 = MOV [ESI+off], EAX, 01 86 / 01 8E = ADD [ESI+off], EAX / ECX, which hold 1)
 // Not 0x009B854F: [EDI+0x548] is the selected row of the options menu, stepped once per press.
 static const struct { uintptr_t va; uint8_t op[2]; uint32_t off; void (*stub)(); } VA_UI_COUNTERS[] = {
     { 0x009AD8A8, { 0xFF, 0x86 }, 0x1B8, &UiCounter1B8 }, { 0x009AE2EA, { 0xFF, 0x86 }, 0x1DC, &UiCounter1DC },
@@ -47,6 +47,7 @@ static const struct { uintptr_t va; uint8_t op[2]; uint32_t off; void (*stub)();
     { 0x00D5AAD2, { 0xFF, 0x86 }, 0x140, &UiCounter140 },
     { 0x009AFA52, { 0x89, 0x86 }, 0x1D8, &UiStore1D8 },
     { 0x009BC222, { 0x89, 0x86 }, 0x46C, &UiStore46C },   { 0x009C38F4, { 0x89, 0x86 }, 0x370, &UiStore370 },
+    { 0x00CECBB2, { 0x01, 0x86 }, 0x220, &UiCounter220 }, { 0x00CCEFCF, { 0x01, 0x8E }, 0xB0, &UiCounterB0 },   // BP wait; texts shown letter by letter
 };
 
 static void InstallUiCounters(const char* ini)

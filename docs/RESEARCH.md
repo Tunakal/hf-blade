@@ -1270,7 +1270,7 @@ A scan of the whole `.text` looked for `field += constant` and `field += (target
   Each operand points at `c * mult`, or `1 - (1 - k)^mult` for eases. At 60 fps and with F9 this is the original constant.
 - One example of each group (field and constant) was read; the others in a group are the same code for another enemy.
 - **Left out on purpose:** whole-number countdowns in enemy code (many count shots or hits, not time), steps that run once per event,
-  the fade of cut pieces (`0x005dad36`, `0x005ddd37`, `0x005de05a` and copies: section 14 depends on them), and `+0xCC` in Blade Mode.
+  the fade of cut pieces (`0x005dad36`, `0x005ddd37`, `0x005de05a` and copies; patched later, see section 41), and `+0xCC` in Blade Mode.
 - Zandatsu spine: `0x00ae41a3` and `0x00ae44d9` pass getRate() as an animation speed, which is scaled by mult again. They now use
   the stub of section 13, cause 1 (`BladeModeFix`).
 - **Turning in Blade Mode** (issue 4: camera and Raiden turn too fast): `0x00bd5f40` (Raiden), `0x0088fce0` (Sam) and `0x008c2610` (Wolf) read the aim
@@ -1450,3 +1450,26 @@ rate, the refresh rate stays as the game sets it and only the interval changes.
 - **Patch** (`[Fixes] QteFix`, `src/rushblock.inl`): whole 60 Hz ticks for both counters, `1 - 0.87 ^ scale` for the shown gauge. The loss also follows `QteEase`,
   like the other mash gauges. `tests/test_rushblock.cpp` compares it with the game's own steps at five frame rates.
 - GEKKO's wire (`0x00b6e640`) counts presses and has no loss: nothing to fix there. Played on 2026-12-22, works.
+
+## 41. More frame-counted timers (static, Gemini lanes checked by me, 2026-12-22)
+
+Each of these ran once per rendered frame. The code around every site was read. Played on 2026-12-22
+without a fault, but not every item was looked at on its own.
+
+| What | Sites | Per frame | Now |
+|---|---|---|---|
+| em0040, two waits of 30 frames | `0x0066eacf`, `0x0066ed46` | `ADD [ESI+0x940 / 0x944], EBX` (EBX = 1) | whole 60 Hz ticks |
+| BP count on the HUD: wait, roll | `0x00cecbb2`; `0x00cecc18`, `0x00cecc75` | +1; 1, 11, 111 or 1111 by size | whole UI ticks |
+| HUD bars: ease, smallest step, wait of the trailing part | `0x00ced02b`, `0x00ced5f5`; `0x00ced031`, `0x00ced5fb`; `0x00ced225`, `0x00ced9a4` | 0.1; 0.5; -1 | UI time |
+| Text shown letter by letter (which screens: unknown) | `0x00ccefcf` | +1 | whole UI ticks |
+| Blade Mode state of Raiden, Sam, Wolf: countdown from 10 at `+0x8C`, ease | `0x00be4f2c`, `0x0089b32f`, `0x008ccc73`; `0x00be4f5e`, `0x0089b361`, `0x008ccca5` | -1; 0.25 | real time |
+| Player value `+0x3BAC` moving to its target | `0x00bf2880`, `0x00bf28b0`, `0x00aa2199`, `0x00aa21c9` | 0.05 | real time |
+| Items: wait before the next bounce | `0x005ecf6c`, `0x005ed105`, `0x005ed2b6`, `0x005ed562`, `0x005ed955` | +1 | real time |
+| Fade of the `_DEB` / `_DEB0` layers of cut pieces | `0x005dad3d`, `0x005ddd3d`, `0x005de060`, `0x005de70b`, `0x005e684a` | 1/90 | real time |
+
+- The piece fade only changes the alpha of those layers, not the age `+0x884` that section 14 works with, so section 14 does not depend on it.
+- **Left alone:** `+0x30` of the same Blade Mode state (`0x00be4d65` and copies). It is compared with 1.0 only to skip the first frame, it is not a time.
+- **Own mistake fixed:** the menu model viewers used the bare multiplier, which is in 60 Hz units on the variable path of the 30 fps mode, so they would
+  turn twice as fast there. They now follow `g_uiScale`.
+- Tables: `src/timesteps.inl`, `src/intcounters.inl`, `src/uicounters.inl`; hooks: `src/moretimers.inl`. `EnemyTimingFix` and `CounterFix` switch them.
+  `tests/test_moretimers.cpp` runs the hooks at five frame rates against the game's own steps.

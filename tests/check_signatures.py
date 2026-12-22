@@ -163,10 +163,10 @@ assert len(LOOK_STEPS) >= 2
 def _int_counters():
     import os, re
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
-    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([012]), &", s)]
+    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-3]), &", s)]
 INT_COUNTERS = _int_counters()
-assert len(INT_COUNTERS) == 32
-SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
+assert len(INT_COUNTERS) == 34
+SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
 # Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI+off], EAX, read from that file
@@ -176,7 +176,7 @@ def _ui_counters():
     return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
             re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
 UI_COUNTERS = _ui_counters()
-assert len(UI_COUNTERS) == 18
+assert len(UI_COUNTERS) == 20
 # The options menu selection (row index, row gap) is stepped per press, not per frame: never a timer
 assert 0x9B854F not in [c[0] for c in UI_COUNTERS] and 0x9B8159 not in [t[0] for t in TIME_STEPS]
 SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
@@ -191,6 +191,11 @@ SITES.update({"FadeAAlpha": (0xEFA037, bytes.fromhex("D98670020000")), "FadeAR":
 SITES.update({"RushDrain": (0xB65143, bytes.fromhex("298640090000")), "RushDrain2": (0x742F13, bytes.fromhex("298E40090000")),
               "RushTimer": (0xB6516C, bytes.fromhex("8D51FF89964809000085C9")), "RushTimer2": (0x742F58, bytes.fromhex("8D48FF898E4809000085C0"))})
 RELOCATED.update({"RushEase": (0xB650D0, 0x163B728, 0x0D), "RushEase2": (0x742EA0, 0x163B728, 0x0D)})
+
+# Hooks of moretimers.inl (the BP roll has a relocated address in it: only its ADD and the MOV opcode are compared here)
+SITES.update({"BladeLeft%d" % i: (v, bytes.fromhex("D9E8DCE9D9C9")) for i, v in enumerate((0xBE4F2C, 0x89B32F, 0x8CCC73))})
+SITES.update({"BarHold%d" % i: (v, bytes.fromhex("FF8EF0000000")) for i, v in enumerate((0xCED225, 0xCED9A4))})
+SITES.update({"BpRoll%d" % i: (v, bytes.fromhex("037C2410893D")) for i, v in enumerate((0xCECC18, 0xCECC75))})
 
 # Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))

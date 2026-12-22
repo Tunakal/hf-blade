@@ -74,7 +74,7 @@ static const uintptr_t VA_PROJ_CALLS[] = { 0x00985F6C, 0x00A28128, 0x00A460F6, 0
 static const uintptr_t VA_QTE_FSUB[] = { 0x005AC120, 0x005AC5B3, 0x005AEEA5, 0x00840AC9, 0x008410FA };
 static const uintptr_t VA_QTE_DECAY_CONST = 0x0163CCE0;
 // Menu model viewers turn the model 5 degrees per frame while the stick is held: "FSUB/FADD dword [0x0163CF60]"
-// (0.0872665 rad, shared with ~500 other users, so only these operands move) -> [g_viewerStep] (5 deg * mult).
+// (0.0872665 rad, shared with ~500 other users, so only these operands move) -> [g_viewerStep] (5 deg per original UI frame).
 static const struct { uintptr_t va; uint8_t modrm; } VA_VIEWER_SPIN[] = {
     { 0x009BC305, 0x25 }, { 0x009BC338, 0x05 }, { 0x009C32C6, 0x05 }, { 0x009C3988, 0x25 },
 };
@@ -246,6 +246,7 @@ static void UpdateCounterStep(float mult);   // framecounter.inl
 static void UpdateCamEase();                 // camfollow.inl
 static void UpdateTimeSteps();               // timesteps.inl
 static void UpdateRushBlock();               // rushblock.inl
+static void UpdateMoreTimers();              // moretimers.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -260,7 +261,6 @@ static void UpdateFrameScalars()
     g_carrySlow = 0.024f * g_camScale;
     UpdateCamEase();
     g_qteDecay = 0.01f * mult * ease;
-    g_viewerStep = 0.0872665f * (mult > 0.0f ? mult : 1.0f);
     acc += mult;
     const int ticks = int(acc);
     acc -= ticks;
@@ -280,6 +280,7 @@ static void UpdateFrameScalars()
     UpdateCounterStep(mult);
     UpdateTimeSteps();   // after g_camScale and g_uiScale
     UpdateRushBlock();
+    UpdateMoreTimers();   // after g_uiScale
 }
 
 extern "C" {
@@ -2769,6 +2770,7 @@ static void InstallCrashGuards()
 #include "uicounters.inl"
 #include "effectfade.inl"
 #include "rushblock.inl"
+#include "moretimers.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2902,8 +2904,8 @@ static void Install()
     Log("Patched: TargetFPS=%d MenuFPS=%d minMult=%.3f ToggleKey=0x%02X PresetKey=0x%02X base=0x%08X",
         g_targetFps, g_menuFps, g_minMult, g_toggleKey, g_presetKey, (unsigned)base);
 
-    // Menu model viewers (stick turns the model): same turn speed at any frame rate. In the 30 fps mode the
-    // multiplier is 30/fps (FixedHook), in the 60 fps mode 60/fps, so 5 deg * mult keeps the original speed in both.
+    // Menu model viewers (stick turns the model): same turn speed at any frame rate. The step follows
+    // g_uiScale (moretimers.inl), not the bare multiplier: that is in 60 Hz units on the variable path of the 30 fps mode.
     {
         bool spinOk = true;
         const uint32_t constAddr = uint32_t(VA_VIEWER_STEP_CONST + g_delta);
@@ -2934,6 +2936,7 @@ static void Install()
     InstallTimeSteps(ini);
     InstallIntCounters(ini);
     InstallUiCounters(ini);
+    InstallMoreTimers(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);
