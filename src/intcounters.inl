@@ -49,7 +49,41 @@ HFB_COUNTER_UP(CounterUp1750, 0x1750)
 HFB_COUNTER_DOWN3(CounterDown3_166C, 0x166C)
 HFB_COUNTER_DOWN3(CounterDown3_1750, 0x1750)
 
-// kind: 0 = MOV [ESI+off], EAX; 1 = INC [ESI+off]; 2 = ADD [ESI+off], -3; 3 = ADD [ESI+off], EBX (EBX = 1)
+// Section 42
+// "DEC dword [ESI+off]" (6 bytes); a compare follows.
+#define HFB_COUNTER_DEC(name, off) \
+    extern "C" __declspec(naked) void name() { __asm { \
+        __asm push eax \
+        __asm mov  eax, dword ptr [g_ticksSlow] \
+        __asm sub  dword ptr [esi + off], eax \
+        __asm pop  eax \
+        __asm ret } }
+HFB_COUNTER_DOWN(CounterDownB90, 0xB90)     // Raiden, DLC characters: short window after a move (5 or 90)
+HFB_COUNTER_DOWN(CounterDown2084, 0x2084)   // bosses: 10 frames without contact end a series of contact frames
+HFB_COUNTER_DOWN(CounterDown1FA0, 0x1FA0)
+HFB_COUNTER_UP(CounterUp2080, 0x2080)       //   the contact frames, compared with 2 and 3
+HFB_COUNTER_UP(CounterUp1F9C, 0x1F9C)
+HFB_COUNTER_DOWN(CounterDown8D4, 0x8D4)     // an object's wait
+HFB_COUNTER_DOWN(CounterDown6F0, 0x6F0)     // camera: 15 frames before it lets go
+HFB_COUNTER_DEC(CounterDec954, 0x954)       // em0130's end: explosions, then the end of the phase
+// em0010's wait before its next action. "INC; CMP with the limit; JNE": the limit must be met exactly, so at most 1 per frame.
+// A frame without a whole tick leaves the function like one that has not reached the limit (XOR EAX, EAX; POP ESI; RET).
+extern "C" __declspec(naked) void CounterUp1ACC()
+{
+    __asm {
+        cmp   dword ptr [g_ticksSlow], 0
+        je    waits
+        inc   dword ptr [esi + 0x1ACC]
+        ret
+    waits:
+        add   esp, 4
+        xor   eax, eax
+        pop   esi
+        ret
+    }
+}
+
+// kind: 0 = MOV [ESI+off], EAX; 1 = INC [ESI+off]; 2 = ADD [ESI+off], -3; 3 = ADD [ESI+off], EBX (EBX = 1); 4 = DEC [ESI+off]
 static const struct { uintptr_t va; uint32_t off; uint8_t kind; void (*stub)(); } VA_INT_COUNTERS[] = {
     { 0x00BC0A40, 0x94C, 0, &CounterDown94C }, { 0x00BA6EA6, 0x94C, 0, &CounterDown94C }, { 0x0087994A, 0x94C, 0, &CounterDown94C },
     { 0x00A8B811, 0x730, 0, &CounterDown730 }, { 0x00A8FBF1, 0x730, 0, &CounterDown730 }, { 0x00A99061, 0x730, 0, &CounterDown730 },
@@ -64,6 +98,11 @@ static const struct { uintptr_t va; uint32_t off; uint8_t kind; void (*stub)(); 
     { 0x0066EACF, 0x940, 3, &CounterUp940 }, { 0x0066ED46, 0x944, 3, &CounterUp944 },
     { 0x005B8254, 0x166C, 1, &CounterUp166C }, { 0x00848F14, 0x1750, 1, &CounterUp1750 },
     { 0x005B826F, 0x166C, 2, &CounterDown3_166C }, { 0x00848F2F, 0x1750, 2, &CounterDown3_1750 },
+    { 0x00BF2A87, 0xB90, 0, &CounterDownB90 }, { 0x00AA23BF, 0xB90, 0, &CounterDownB90 },
+    { 0x00818287, 0x2080, 1, &CounterUp2080 }, { 0x008182A4, 0x2084, 0, &CounterDown2084 },
+    { 0x00AEB947, 0x1F9C, 1, &CounterUp1F9C }, { 0x00AEB964, 0x1FA0, 0, &CounterDown1FA0 },
+    { 0x005CA371, 0x8D4, 0, &CounterDown8D4 }, { 0x00DD1EF2, 0x6F0, 0, &CounterDown6F0 },
+    { 0x00613092, 0x954, 4, &CounterDec954 }, { 0x00B3B07B, 0x1ACC, 1, &CounterUp1ACC },
 };
 
 static void InstallIntCounters(const char* ini)
@@ -71,7 +110,7 @@ static void InstallIntCounters(const char* ini)
     if (!GetPrivateProfileIntA("Fixes", "EnemyTimingFix", 1, ini)) return;   // InstallTimeSteps logs it
     unsigned n = 0;
     for (const auto& c : VA_INT_COUNTERS) {
-        static const uint8_t kHead[4][2] = { { 0x89, 0x86 }, { 0xFF, 0x86 }, { 0x83, 0x86 }, { 0x01, 0x9E } };
+        static const uint8_t kHead[5][2] = { { 0x89, 0x86 }, { 0xFF, 0x86 }, { 0x83, 0x86 }, { 0x01, 0x9E }, { 0xFF, 0x8E } };
         const uint8_t* p = At<uint8_t>(c.va);
         if (p[0] != kHead[c.kind][0] || p[1] != kHead[c.kind][1] || *reinterpret_cast<const uint32_t*>(p + 2) != c.off ||
             (c.kind == 2 && p[6] != 0xFD)) {

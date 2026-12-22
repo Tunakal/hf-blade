@@ -1473,3 +1473,30 @@ without a fault, but not every item was looked at on its own.
   turn twice as fast there. They now follow `g_uiScale`.
 - Tables: `src/timesteps.inl`, `src/intcounters.inl`, `src/uicounters.inl`; hooks: `src/moretimers.inl`. `EnemyTimingFix` and `CounterFix` switch them.
   `tests/test_moretimers.cpp` runs the hooks at five frame rates against the game's own steps.
+
+## 42. The remaining candidates of the timer search (static, 2026-12-22)
+
+The rest of the Gemini lanes' list, read one by one. All ran once per rendered frame. The hooks are tested outside the game
+(`tests/test_moretimers.cpp`). Played on 2026-12-22 in one
+chapter without a fault (all sites matched); not every item was looked at, and what most of the HUD parts look like on screen is unknown.
+
+| What | Sites | Per frame | Now |
+|---|---|---|---|
+| Two bosses' attack timer (600), faster while a part is broken | `0x00af9d61`, `0x00afa0dd`, `0x00afa46d`, `0x00819111`, `0x008194c9`, `0x00819899` | -20 on top of the scaled step | real time |
+| The same bosses: contact frames, 10 frames without contact | `0x00818287`, `0x00aeb947`; `0x008182a4`, `0x00aeb964` | +1; -1 | whole ticks |
+| Raiden, DLC characters: short window `+0xB90` (5 or 90) | `0x00bf2a87`, `0x00aa23bf` | -1 | whole ticks |
+| em0130's end: explosions and end of the phase (80) | `0x00613092` | -1 | whole ticks |
+| em0010: wait before an action; pull to a point | `0x00b3b07b`; `0x00b3d0ce` | +1; 0.1 | whole ticks; real time |
+| em0220's wall probe, a prop's 15-frame wait, an object's wait `+0x8D4` | `0x0055e785`, `0x0040aeb2`, `0x005ca371` | 2 degrees, +1, -1 | real time |
+| Weapon fade-out (its fade-in was already done) | `0x00be94de` | 0.2 | real time |
+| Camera | `0x00dbd614`, `0x00dd1fe4`, `0x00dabf2e`, `0x00dae20e`, `0x00dc19dd`, `0x00dd1fcc`, `0x00dd126e`, `0x00dd1d04`, `0x00dd1ef2` | 0.03, x0.98, -1, -1, 0.01, 0.1, 0.05, +1, -1 | real time |
+| Cut pieces: group slots, group delete after 60, two waits per piece | `0x00941ff6`, `0x00942175`, `0x00943422`, `0x0093ede5`, `0x005dda23`, `0x005dda55` | 1 | real time |
+| HUD waits and blinks: part `0x00d2ac60`, item notice (180), `0x00d439c3`, `0x00d26xxx`, icon `0x00cd16f0`, `0x00cb5390`, bar roll-up, 5-frame hide, distance marker, hidden prompts, element trail, `0x00d2b0e9` (240) | `src/uicounters.inl`, `HUD_WAITS` in `src/moretimers.inl` | 1 | UI ticks |
+| HUD slides and fades: `0x00cb9c42`, `0x00cb9f42`, `0x00cba262`, `0x00cba588`, ten in `0x00cba780` and `0x00cbad20`, `0x00d26548`, customise menu `0x009c0284`, result panel `0x00d3941f` | `src/timesteps.inl`, `src/moretimers.inl` | 0.1, 0.0714, 1 | UI time |
+
+**Left alone, with the reason:**
+- `0x00dd2160` (0.2, camera): a share of the camera's movement in this frame, not an ease. Scaling it would change the picture.
+- `0x00e03b90`, `0x006c3cfb`, and the camera functions `0x00dc52a0` and `0x00dcdf40`: no call and no pointer to them was found. `0x00daae1d`: its function has no known caller.
+- `0x00b178ed` (em0040, ray test every 10 frames): the values 1 and 0 start different steps, so a repeated value would repeat a step. Not visible.
+- `0x0060f2b5`: in an event handler; whether it runs per frame is not shown.
+- `0x009b854f`, `0x009b8159`: options menu, stepped per key press.

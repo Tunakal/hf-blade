@@ -163,10 +163,10 @@ assert len(LOOK_STEPS) >= 2
 def _int_counters():
     import os, re
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
-    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-3]), &", s)]
+    return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-4]), &", s)]
 INT_COUNTERS = _int_counters()
-assert len(INT_COUNTERS) == 34
-SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
+assert len(INT_COUNTERS) == 44
+SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E", b"\xFF\x8E")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
 # Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI+off], EAX, read from that file
@@ -176,7 +176,7 @@ def _ui_counters():
     return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
             re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
 UI_COUNTERS = _ui_counters()
-assert len(UI_COUNTERS) == 20
+assert len(UI_COUNTERS) == 32
 # The options menu selection (row index, row gap) is stepped per press, not per frame: never a timer
 assert 0x9B854F not in [c[0] for c in UI_COUNTERS] and 0x9B8159 not in [t[0] for t in TIME_STEPS]
 SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
@@ -196,6 +196,13 @@ RELOCATED.update({"RushEase": (0xB650D0, 0x163B728, 0x0D), "RushEase2": (0x742EA
 SITES.update({"BladeLeft%d" % i: (v, bytes.fromhex("D9E8DCE9D9C9")) for i, v in enumerate((0xBE4F2C, 0x89B32F, 0x8CCC73))})
 SITES.update({"BarHold%d" % i: (v, bytes.fromhex("FF8EF0000000")) for i, v in enumerate((0xCED225, 0xCED9A4))})
 SITES.update({"BpRoll%d" % i: (v, bytes.fromhex("037C2410893D")) for i, v in enumerate((0xCECC18, 0xCECC75))})
+SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "PieceWait94C": (0x5DDA55, bytes.fromhex("D8E1D9964C090000")),
+              "PartWait": (0xD2B0E9, bytes.fromhex("FF4E147523")), "TrailStep": (0xCFBB0E, bytes.fromhex("0143188B4318")),
+              "MarkerWait": (0xD01806, bytes.fromhex("FF466C39466C")), "MenuFade": (0x9C0284, bytes.fromhex("D9E8DCC1D9C9")),
+              "PromptHide": (0xD3E09C, bytes.fromhex("291D")), "WaitExit": (0xB3B077, bytes.fromhex("33C05EC3")),
+              "PanelStep": (0xD39425, bytes.fromhex("DCC9D9E8D8D2DFE0F6C4417506DDDAD9C1D9CAD9C3D8A604010000D9E1DECAD8D1DFE0F6C4417506DDD9D9C0D9C9"))})
+# Not a timer: 0x00DD2160 (0.2) is a share of this frame's camera movement
+assert 0xDD2160 not in [v for v, _ in LOOK_STEPS]
 
 # Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
