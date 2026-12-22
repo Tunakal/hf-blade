@@ -201,8 +201,29 @@ SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "Pi
               "MarkerWait": (0xD01806, bytes.fromhex("FF466C39466C")), "MenuFade": (0x9C0284, bytes.fromhex("D9E8DCC1D9C9")),
               "PromptHide": (0xD3E09C, bytes.fromhex("291D")), "WaitExit": (0xB3B077, bytes.fromhex("33C05EC3")),
               "PanelStep": (0xD39425, bytes.fromhex("DCC9D9E8D8D2DFE0F6C4417506DDDAD9C1D9CAD9C3D8A604010000D9E1DECAD8D1DFE0F6C4417506DDD9D9C0D9C9"))})
+# Tables of timers2.inl (section 44): constants, stubs with their original bytes, dice rolls
+def _more():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "timers2.inl"), encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ 0x(01[0-9A-F]{6}), [-0-9.e]+f, k[A-Z]", t)]
+    steps = [(int(v, 16), int(o, 16), int(m, 16), consts[int(i)]) for v, o, m, i in re.findall(r"\{ 0x(00[0-9A-F]{6}), 0x(D[89C]), 0x([0-9A-F]{2}), (\d+) \}", t)]
+    stubs = [(int(v, 16), int(n), bytes(int(q, 16) for q in b.split(",")), int(rl)) for v, n, rl, b in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d+), (\d+), \d+, \{ ([^}]*) \} \}", t)]
+    dice = [int(x, 16) for x in re.findall(r"0x([0-9A-F]{6})\b", t[t.index("VA_DICE[]"):])]
+    return steps, stubs, dice
+MORE_STEPS, MORE_STUBS, DICE = _more()
+assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (508, 210, 1117)
+SITES.update({"DiceInt": (0xDDE2D0, bytes.fromhex("8B110FBF442408")), "DiceFloat": (0xDDE300, bytes.fromhex("518B01"))})
+# No code may be patched twice: ranges of all new sites against each other and against the older tables
+_R = sorted([(v, v + 6) for v, *_ in MORE_STEPS] + [(v, v + n) for v, n, *_ in MORE_STUBS] + [(v, v + 5) for v in DICE])
+assert all(a[1] <= b[0] for a, b in zip(_R, _R[1:]))
+_OLD = sorted([(t[0], t[0] + 6) for t in TIME_STEPS] + [(v, v + 6) for v, _ in LOOK_STEPS] + [(v, v + 6) for v, _, _ in INT_COUNTERS] + [(v, v + 6) for v, _, _ in UI_COUNTERS])
+assert not [(a, b) for a in _R for b in _OLD if a[0] < b[1] and b[0] < a[1]]
+# Steps per button press (the escape by mashing), steps that contain time already, and constants that are a dead zone too: never in a table
+assert not {0xB85332, 0x8C870D, 0xC0915F, 0xC09124, 0xC0CF95, 0x59192E, 0x591942, 0x591956, 0x5984E3, 0x65D3FC, 0x592447, 0x8BF6AB} & {v[0] for v in MORE_STEPS + MORE_STUBS}
 # Not a timer: 0x00DD2160 (0.2) is a share of this frame's camera movement
-assert 0xDD2160 not in [v for v, _ in LOOK_STEPS]
+assert 0xDD2160 not in [v for v, _ in LOOK_STEPS] + [v[0] for v in MORE_STEPS]
+# Blade Mode +0x30 and the options menu (sections 41 and 36)
+assert not {0xBE4D65, 0xBE4D6B, 0x89B168, 0x89B16E, 0x8CCAB4, 0x8CCABA, 0x9B854F, 0x9B8159} & {v[0] for v in MORE_STEPS + MORE_STUBS}
 
 # Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
@@ -256,6 +277,10 @@ try:
     ts = struct.unpack("<I", read(pi.hProcess, base + struct.unpack("<I", read(pi.hProcess, base + 0x3C, 4))[0] + 8, 4))[0]
     print("TimeDateStamp 0x%08X %s" % (ts, "OK" if ts == 0x52E76F3A else "MISMATCH"))
     ok = True
+    # ... and against every other hook of the mod (0x005B1FE8, Armstrong's wreck attack, was hit once)
+    _HOOKS = [(n, v, v + max(len(b), 5)) for n, (v, b) in SITES.items() if not n.startswith("Dice")]
+    _HIT = [(n, hex(a[0])) for a in _R for n, lo, hi in _HOOKS if a[0] < hi and lo < a[1]]
+    assert not _HIT, _HIT
     for name, (va, sig) in SITES.items():
         got = read(pi.hProcess, va + delta, len(sig))
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == sig else "MISMATCH")); ok &= got == sig
@@ -265,6 +290,17 @@ try:
     got = struct.unpack("<I", read(pi.hProcess, 0x165F198 + delta, 4))[0]   # Hw::cPrimFTyuv draw slot (movieaspect.inl)
     want = (0xFA5180 + delta) & 0xFFFFFFFF
     print("MovieYuvSlot 0x%08X %s" % (got, "OK" if got == want else "MISMATCH")); ok &= got == want
+    bad = 0
+    for va, op, modrm, c in MORE_STEPS:
+        bad += read(pi.hProcess, va + delta, 6) != bytes([op, modrm]) + struct.pack("<I", (c + delta) & 0xFFFFFFFF)
+    for va, n, sig, rl in MORE_STUBS:
+        want = bytearray(sig[:n])
+        if rl != 255: want[rl:rl + 4] = struct.pack("<I", (struct.unpack_from("<I", sig, rl)[0] + delta) & 0xFFFFFFFF)
+        bad += read(pi.hProcess, va + delta, n) != bytes(want)
+    for va in DICE:
+        got = read(pi.hProcess, va + delta, 5)
+        bad += got[0] != 0xE8 or va + 5 + struct.unpack("<i", got[1:])[0] not in (0xDDE2D0, 0xDDE300)
+    print("Tables of timers2.inl: %d sites, %d wrong %s" % (len(MORE_STEPS) + len(MORE_STUBS) + len(DICE), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     for name, (va, operand0, modrm) in RELOCATED.items():
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
