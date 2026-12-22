@@ -1330,6 +1330,9 @@ An audit of 308 more groups of per-frame steps. Most are shots, hits, indexes or
   about 60 with F9 off (2.0 at 30 fps) and 54 to 59 with it on. The rest are counters of single screens.
 - **Patch** (`[General] CounterFix`): 19 whole-number counters (`src/uicounters.inl`: opening steps of 8 and 13 frames, waits of 4 to 60) and 17 decimal ones
   (`src/timesteps.inl`, UI steps). All count the original UI frames, 30 Hz in the 30 fps mode. Not yet tested in game.
+- **Two of them were wrong and are out again (2026-12-22):** `0x009b854f` stores the selected row of the options menu (`[edi+0x548]`, one step per press of
+  Down), and `0x009b8159` adds a one-time 6 px row gap when that list scrolls (50 instead of 44). With them the bar and the list moved while the real row
+  stayed at 0, so Up did nothing. 18 whole-number and 16 decimal ones are left.
 - Left alone: `0x00cf7ea8` and `0x00d384ce` (they count finished items), `0x00d3d34c` (a table index), `0x00984d3e`, `0x00cefa19` (3-byte `INC`).
 - **Forced clear:** `0x00d8c1d0` watches four heaps of the cutting system (Havok `0x01b7c218`, cut data `0x01b7f860`, scene work `0x01b7bd48`, cut work
   `0x01b7c060`) and sets DebrisManager `+0x898` when one is nearly full. Object pieces then delete themselves at `0x005dda6e`, kept ones too, because that

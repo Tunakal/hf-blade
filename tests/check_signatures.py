@@ -169,14 +169,16 @@ assert len(INT_COUNTERS) == 32
 SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
-# Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI|EDI+off], EAX, read from that file
+# Menu counters (uicounters.inl): INC [ESI+off] / MOV [ESI+off], EAX, read from that file
 def _ui_counters():
     import os, re
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "uicounters.inl"), encoding="utf-8").read()
     return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
             re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
 UI_COUNTERS = _ui_counters()
-assert len(UI_COUNTERS) == 19
+assert len(UI_COUNTERS) == 18
+# The options menu selection (row index, row gap) is stepped per press, not per frame: never a timer
+assert 0x9B854F not in [c[0] for c in UI_COUNTERS] and 0x9B8159 not in [t[0] for t in TIME_STEPS]
 SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
 
 # Room scheduler: CALL 0x00ca5a30 (kept pieces and bodies are released when it keeps waiting)
