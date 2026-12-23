@@ -1018,7 +1018,7 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
 - **Markers** (lock-on, Blade Mode boxes, enemy tags) get their pixel position from the game camera,
   `Camera::WorldToScreen` `0x00d9fa80` on `0x01bea1d0`. The 60 calls from UI code (`0x00cb0000` to
   `0x00d45000`) go through a wrapper that moves the result outwards by the same factor, so it lands on the
-  target. The other 78 callers are gameplay code and are untouched. A target outside the 16:9 area counts as
+  target. Five more calls belong to the radar (section 53). The other callers are gameplay code and are untouched. A target outside the 16:9 area counts as
   off-screen for the UI.
 - **Full-screen quads** keep the game's matrix:
   - shader kinds 1, 3 and 4 (quad `+0x0C`), which copy the screen (`0x00eb9070`) and draw it blurred or
@@ -1566,3 +1566,197 @@ expression from 60 to 360 fps against the 60 fps result. The signature test comp
 counters of loading and of resource retries; input buffers that section 31 already covers; events that must happen on frame 1, 2, 5 of a sequence
 (`0x0042915b`, `0x0053c58f`, `0x00547523`); a one-time push at `0x0086701f` and copies; ray-test intervals of em0040. Uses of 1/60 as a constant and tests of the
 step against 1 were also listed: all are correct.
+
+## 45. Leaving the ground on uneven terrain, and the jump onto a missile (static, 2026-12-23)
+
+Reported in GitHub issue 4 for 0.4.0 at 240 fps: running over the uneven sand of R-01, Raiden floats, drops and lands about every 0.6 s; not in the ninja run.
+The boss-weapon switch was off in that session and patches nothing when it is off, so it is not involved. None of the mod's patches touches this code.
+
+**Cause: three things of the normal run (actions 0, 2, 3) count rendered frames.**
+- **Counter.** The character proxy (`[pl+0x764]`) counts physics steps without support at `+0x124` (`0x008e9a90`, one step per frame). The transitions of the three
+  actions (for example `0x00c0ec30`) start the fall, action 0xB, when it is above 20 and the player is not grounded (`+0x8A0`): 333 ms at 60 fps, 83 ms at 240.
+  `+0x120` (`0x008e98c7`) counts steps on something that is not ground, limits 60 and 120.
+- **Push.** On the ground `0x00b7ade0` sets the vertical speed to 0 and writes the move of the frame anew (`0x00b7b0d6` -> `0x008e0c00`). The physics step adds
+  gravity * dt^2 (`0x008e94f0`), which therefore never adds up: it is a constant speed of gravity * dt, 0.61 m/s at 60 fps and 0.15 at 240. A slope that falls away faster is lost.
+- **Reach.** The look-ahead that clears the counter (`0x00b86ea0`, cast `0x008eb310`) contains the move of one frame.
+- The ninja run (action 0x47) skips `0x00b7ade0`, does not read the counter and falls by a height, so it is right at every frame rate.
+
+**Patch** (`src/groundcontact.inl`, `[Fixes] GroundFix`, default 1, all or nothing): the counters step by whole 60 Hz ticks; while grounded the push gets
+`g / 3600 * step^2 * (1 / mult - 1)` added, which makes it 0.61 m/s at every frame rate; the look-ahead divides the move by the multiplier. In a small model of these steps on a
+bumpy slope there were 34 to 56 falls in 20 s at 240 fps, and the same number as at 60 fps with all three; any one or two of them were not enough.
+- Same file: the horizontal speed carried from the free run over an edge, `* 0.8` per frame (`0x00bdeab1`, `0x00bca3c5`). In `timesteps.inl`: the fall without the stick,
+  `* 0.93` per frame (`0x00bc0544`; its twin with the stick was already patched).
+- **Jump onto a missile** (`OvercomeMissileStatePl0010`, `0x00be03c0`): every frame it moves by the way that is left / (seconds left * 60). At 240 fps Raiden arrived far too early.
+  The 60 at `0x00be05b8` is divided by the multiplier.
+
+**Checks.** `tests/test_groundcontact.cpp` runs the hooks at six frame rates. Played on 2026-12-23 with a target of 360 fps: in a 23 s recording on the same beach
+the repeated floating and landing did not occur; the missile jumps and the tower run went through. Whether the reported trouble in the tower run came from these places is not known.
+
+**Not a fault:** the slow motion after a part of METAL GEAR RAY is cut asks for 60 frames at rate 0.01 (`0x00ae9c45` -> `0x00b7ab80`) and is counted with the multiplier
+(`0x00bc27f1`): 1.0 s at every frame rate, as in the player's clip.
+
+## 46. Camera snapping to a new target (static, 2026-12-23)
+
+Reported in GitHub issue 4: at 240 fps the camera jumps to another enemy or weak point almost at once, most visible against METAL GEAR RAY.
+
+**Cause 1, a mistake in the game.** The boss cameras do read the multiplier, but turn the share `k` of an ease into `k ^ mult` (power function `0x00fdc1f0`) instead of
+`1 - (1 - k) ^ mult`. Both are `k` at 60 fps. At 240 fps 0.3 becomes 0.74 per frame instead of 0.085: 99.99% of the way in 33 ms instead of 51%.
+The state is `0x00dd1c90` with `[cam+0x8B4]` = 1 (RAY, `0x00dc98b0`), 2 (tower), 3 (`BELL`), 4 (`NEWTOWER`). 78 calls between `0x00da1000` and `0x00dc9d12` / `0x00dca70f` use the
+result as a share; six more are part of easing curves and six have k = 1.
+
+**Cause 2, shares without the multiplier** in the cameras for normal enemies: lock-on blend 0.08 (`0x00dc6f9f`), yaw 0.3 and 0.1 (`0x00dc3f10`, `0x00dc3f92`), pitch (`0x00dc4175`);
+battle and free camera: followed point (`0x00dc6e46`, `0x00db3613`), height 0.2 (`0x00db257a`, `0x00db376a`) with a blend over 120 frames (`0x00db2607`, `0x00db37f7`), automatic
+turning (`0x00da44bc`, `0x00da4561`); a camera that follows an animation adds 1 per frame when the animation has no step (`0x00dbd2a6`).
+
+**Patch** (`src/cameraease.inl`, constants in `timesteps.inl`, `[Fixes] CameraFollowFix`): the 78 calls go to a function with the right formula; shares of 1 or more, and F9, use
+the game's own. The others get `1 - (1 - k) ^ mult` or a scaled step. `tests/test_cameraease.cpp` compares the gap after the same time at seven frame rates. Played on 2026-12-23 at a
+target of 360 fps: in 65 s of the RAY fight no sudden jump to a new target; the sharpest changes of the picture were the ends of Blade Mode, a parry, objects in front of the camera and
+turns over several frames.
+
+**Left:** the view step in RAY's mash QTE on the tower went away with section 47 (see section 48). The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
+enemy and player code (for example `0x0047d3cc`, `0x00551893`, `0x00b8032e`, `0x00bdb48b`), not patched yet.
+
+## 47. The same wrong formula in enemy and player code (static, 2026-12-23)
+
+Section 46 found `k ^ mult` used as the share of an ease in the cameras. A small tracker followed the result of all 546 calls of the power function below `0x00da0000` through
+the x87 code to the place where it is stored. Most are right (`x *= k ^ step`, `1 - k ^ step`). 75 are not:
+- **60 shares of a gap** (`x += (target - x) * k ^ step`): enemies' aim and turn values, and characters pulled to their partner in a grab or paired attack
+  (`0x0046ae6c`, `0x00b9a628`, `0x00bea683` and copies). At 240 fps they were at the target within one or two frames.
+- **5 for Raiden's glide toward the target of an attack** (`+0x1020`): the result is a speed, multiplied by the step again when it is used (`0x00c06c90`).
+- **10 forces of swinging or hovering bodies** (`0x004998eb` and copies, `0x006154b4`): 0.002 to 0.02 per frame, multiplied by the step afterwards. As `0.02 ^ 0.25` the force
+  was 0.38 at 240 fps, 19 times too strong.
+
+**Patch** (`src/easepow.inl`, `[Fixes] EnemyTimingFix`): the calls go to functions that give the 60 fps result over the same time. In slow motion the game itself uses
+`k ^ slow` at 60 fps; that is kept, also for the cameras of section 46. Three eases have a largest step of 0.1 per frame, now scaled (`0x00481a25`, `0x006bde75`, `0x007b3cb5`).
+`tests/test_cameraease.cpp` checks shares, speeds and forces at several frame rates and slow-motion factors. Played for about eight minutes without a visible fault; which enemies are affected was not traced.
+
+**Diagnostic for the menu flicker of issue 4** (`src/uidiag.inl`, `[Display] LogUiOrder=1`, off by default): the UI is queued by several worker threads and sorted by an order number,
+then by arrival. The log shows every 2 s whether quads of different threads share a number, which quads change colour or texture for a single frame, and which change most often.
+
+## 48. RAY's throw cut short, cut trees flying apart (measured in the running game, then static, 2026-12-23)
+
+**The scene after RAY's throw.** At high frame rates the shot of Raiden hitting the tower was missing. The player state is `0x00548800` (action `0xF8`), RAY's `0x00558d60`. When RAY's
+last animation ends, event 3 is raised (`0x005597da`), the fight script plays `pl0010_908a.mot` on Raiden, and the script of the next part, "btl_ray02_2_end" (`0x00d60590`), waits before it
+asks for "btl_ray02_3_start". That wait is `INC [ESP+0x10]` at `0x00d60787`, compared with 120: one per rendered frame. Measured: 0.43 s at about 260 fps instead of 2 s.
+The earlier sweeps looked at counters in objects; this one is a local of a script. A scan of every script loop that waits for the next frame
+found no other whole-number counter of this kind.
+- **Patch** (`src/intcounters.inl`, `[Fixes] EnemyTimingFix`): the `INC` adds the whole 60 Hz ticks of the frame. Played on 2026-12-23: 2.13 s, and the shot of the impact is back.
+
+**The view step in the mash QTE on the tower** (section 46, "Left") is gone in the recording made with section 47: its two eases, `0x00549ade` and `0x00549bcf`, are among the 75.
+
+**Cut trees and lamps: no fault of the frame rate, nothing patched.** The upper part starts inside the stump, and Havok pushes the two apart. The original game does this too.
+- Each physics step removes a share of the overlap: tau 0.3, damping 0.9 (`0x011c00b0`, solver type 1), speed = tau / damping * depth / dt (`0x011b3078`, `0x011b5800`). The game does
+  one step per frame, so this speed does grow with the frame rate.
+- For a cut tree it does not matter: the overlap is so deep that the part reaches the limits of its body, 7.32 m/s and 10.2 rad/s, in the third step. Measured at 200 to 300 fps
+  (nine trees) and with F9 at 60 fps. How fast it falls to the side depends on the cut (6 to 10 rad/s across the trunk).
+- Tried and removed: scaling tau and the five values derived from it (`hkpWorld` `+0x1F4`, `+0x1FC`, `+0x240..0x24C`) by the frame multiplier. The trees behaved the same.
+  It would change every contact and joint, and no other fault is known that needs it.
+- `hkpRigidBody`: `+0x170` centre of mass, `+0x1A0` inverse inertia and mass, `+0x1B0` linear velocity, `+0x1C0` angular velocity.
+
+## 49. The logo of the main menu too fast (clips, movie file, static, 2026-12-23)
+
+Reported in GitHub issue 4: the lightning on the main-menu logo depends on the frame rate.
+- **It is a movie.** Logo and lightning are `movie_ui/Title_Alpha.usm`: 136 pictures at 30 per second with an alpha channel, repeated. Comparing each picture of a clip with the file gives the speed:
+  the player's clip at 240 fps shows about 240 pictures per second, eight times too many, and 60 while the game ran at 60. Tunahan's clips at up to 360 fps show 30, on the title screen and
+  in the main menu. The player had come back to the menu after 25 minutes of play. Returning after half a minute of play, or minimising the game for 8 s, does not cause it here.
+- **Mechanism.** Per drawn frame `0x00dfab30` asks the movie library whether the next picture is due (`0x012e2580`, called at `0x00dfab86`). When the clock of the library is ahead of the movie the
+  answer is always yes, so each drawn frame moves it one picture. The original menu runs at 30 fps, where this is the right speed. Why the clock is ahead is not known.
+- **Patch** (`src/titlemovie.inl`, `[Fixes] LogoMovieFix`): for files in `movie_ui/` a picture is also due only when its own time has come. Cutscene movies are untouched. `tests/test_titlemovie.cpp`.
+  Played 2026-12-23 with the patch: 30 pictures per second. The patch had nothing to hold back (no "clock ran ahead" line), so it is only proven by the unit test.
+
+**Menu flicker, what is known now.** It happens while a box is open over the menu. Measured in the player's clip (30 frames per second, 1280x720), part by part, box open:
+- In a bad frame every part drawn after some point has about a quarter of its opacity (black texts too, so it is alpha, not colour). The point can fall between a row and its text. Later in the
+  drawing order, in the box, the parts are often right again. In most frames of the clip some parts are too faint. On Tunahan's computer the same screen is steady (clip of 2026-12-23).
+- 0.25 is also the time multiplier at 240 fps. Whether that is a coincidence is open.
+- The menu is not shown from a texture: no quad of the types 1 to 8 (`+0x78`) is queued while the box is open.
+- **Frame layout.** `0x00a4f560` runs two jobs at once: game logic (`0x00a4d130`) and the drawing of the queue of the last frame (`0x00a4d150` -> `0x00f9ae10`). Then the main thread queues the
+  next frame (`0x00a51080`, layouts on several workers). Queued parts are built new for each frame.
+- **Checked and not the cause at the title screen:** a queued part is not changed before it is drawn, not even when the drawing starts 4 ms late. The shared colours of the UI manager
+  (`0x01dc2020` to `0x01dc205c`) are only written in its constructor and in `0x00d1e1e0`.
+- **With the box open, 38 s at 240 fps on Tunahan's computer (1920x1200), half of it with the drawing 4 ms late:** no part changed between queue and drawing, none was queued with a different
+  opacity, no jump in the clip. So neither 240 fps nor the overlap of the two jobs is enough. The player says that it does not depend on the frame rate and suspects 2560x1440. This screen
+  cannot show that, so the next measurement has to be the player's.
+- **Diagnostic** (`LogUiOrder=1`): "ui alpha" = parts queued with a clearly different opacity than in the last frame, "ui race" = parts changed between queue and drawing, "ui list" = the queue
+  when the number of parts changed, "ui gpu" = blend states and shader constants that differ from the last frame.
+  `UiDrawDelay=N` starts the drawing N ms late, `-N` switches that on and off every 4 s.
+
+## 50. Enemy moves that are too slow at high frame rates (static, 2026-12-23)
+
+Reported by a player on Nexus: boss Sam, after losing his sword, charges and grabs slowly and at close range.
+- Boss Sam is Em0020 (dispatcher `0x00438a80`). His lunge without the sword is `0x00430290` (animations 0x144, 0x145, 0x149). Closer than 9 units the animation speed is
+  `distance / 9 * [+0x910] * 1.2` (`0x004303b9`); from 9 units on it is 1.2. `[+0x910]` is the time step, and the animation is scaled by time again, so at 240 fps the
+  lunge ran at a quarter of its speed, only at close range.
+- This is the mistake of the jump (section 25) and of Blade Mode (section 13, cause 7): a speed that already contains the step. The sweep of section 44 looked for changes **without**
+  time, so it could not find time counted twice. A scan for `[+0x910]` and getRate() stored in a field (183 places; most are distances of one frame, which is right) found:
+
+| What | Where | Patch |
+|---|---|---|
+| Sam's dash, animation speed for the distance | `0x0042799b`, `0x0042af85` | step / mult |
+| Sam's lunge without his sword | `0x004303b9` | step / mult |
+| Sam pushed back, start speed 0.1 | `0x0042feaa`, `0x0043010a` | constant / mult |
+| start of a fall, -0.03 (three copies) | `0x00637757`, `0x00729657`, `0x00b4b247` | constant / mult |
+| jump of an enemy class, 0.03 | `0x005f75cb`, `0x005f96af` | (2 + mult) / (3 mult), as for Raiden |
+| `speed = speed * 0.8 * step` per frame (three copies) | `0x004e4e7e`, `0x006e200e`, `0x007e7b0e` | 0.8 ^ mult / mult; it stopped far too soon |
+
+- **Patch:** `src/stepspeed.inl`, `[Fixes] EnemyTimingFix`, the jumps `JumpFix`. Same as the game at 60 fps. `tests/test_stepspeed.cpp`.
+- **Left alone:** `+0x894` in `0x004290a0` and `0x004229c0` (Sam): the position comes from a path in these states, so the value should not matter; blend times at `0x004c0911`, `0x004ce230`.
+- Played 2026-12-23: from the red flash to the hit 1.0 to 1.3 s at 200 to 240 fps, 1.2 s at 60 fps. Every lunge was parried, so the grab itself was not seen.
+
+## 51. Monsoon's wheel does not come far enough (static, 2026-12-23)
+
+Reported in GitHub issue 4 with a clip (0.4.0 at 240 fps): the "wheel of death" stops short, so the player has to run to it to parry.
+- Monsoon is Em01a0. The attack is `0x00531070` (animation 0x32); it creates the object "Yoyo" (`0x000f00d5`, class `MonYoyoObj`), which moves by itself: `0x0053b0f0`.
+- **Rolling** (`0x0053b9fc`): `speed = (speed + 0.018 step) * 0.98 ^ step`; forward vector `speed * step` (`0x0053ba3d`); the velocity `+0x1840` eases to that vector; position += velocity * step
+  (`0x0053bac1`). The step is in it twice, so in the same time the wheel goes a quarter of the way at 240 fps. The way back (`0x0053bf63`, `0x0053bf7a`) has the same fault.
+- **On the ground:** `+0x18a4` counts frames of contact, and above 30 the wheel starts to roll: after 0.13 s instead of 0.5 s at 240 fps.
+- **Turning to the player:** 0.3 of the gap per frame (`0x0053b372`, `0x0053c0cf`); only its largest step was scaled by the game.
+- **Patch** (`src/stepspeed.inl`, `[Fixes] EnemyTimingFix`): as in section 50; the ground counter in 60 Hz ticks from the sixth frame on. `tests/test_stepspeed.cpp` runs the roll: within 3%
+  of the way at 60 fps, and `way * mult` without the patch. Played 2026-12-23: the wheel reaches the player again.
+
+The scan of section 50 only looked at fields. The wheel's value goes over the stack and a matrix helper (`0x01436f2c`), so a second scan follows values through the x87 stack, locals and that helper.
+It finds the known places and, besides the wheel:
+- `cScrObj` (stage objects): angle += speed * getRate() * getRate() / 60 (`0x009f8739`). Patched in the same way.
+- **Not patched:** life times of cut pieces (`BehaviorDebrisActor`, `BehaviorDebrisArmor`, `BehaviorDebrisEmActor`, `Em0010DebrisActor`: `0x005dab78`, `0x005dabc5`, `0x005ddfda`, `0x005de545`, `0x005de5ae`,
+  `0x005e6685`, `0x005e66ee` and copies) are seconds * rate, so pieces stay up to four times longer at 240 fps. Correcting it would make them vanish sooner than players of the mod know.
+
+## 52. Moves that go too short or too far (static, 2026-12-23)
+
+Sections 50 and 51 followed values inside one function. A value can also be stored in one state of an object and used in the next, so this sweep compared every field with all its users.
+- **Units.** `+0x890..0x898` is a velocity per 60 Hz frame; the engine multiplies it by the step (`0x00ac41b0`, Raiden's classes `0x00b7ade0`). Root motion (`0x0044fd10`, `0x00e332b0`), `pos - [+0x900]`
+  and the difference of two points on a path are the way of **one rendered frame**: the step is in them already. `0x00a581b0` and `0x008e0c00`/`0x008e0c50` want such a way.
+- **Too short, a frame's way used as a speed:** Blade Wolf's running jump (`+0x5454`, and `0x008b2f5b`), em0220 following a path, em0040 released in the air, GEKKO leaving a jump path, the end of flight paths
+  (21 places), aim in front of the player (`0x005624e5` and copies: 1/16 at 240 fps; `0x00b24b41`: 1/4), soldiers that count as stopped below 0.01 per frame.
+- **Too far, a speed added once per rendered frame:** Raiden's 0.7 per frame (`0x00b9a069`, `0x00ba808f`) and `0x00bc6387`, `0x00bc6627`; the DLC characters `0x008ad94f`, `0x0087f946`, `0x0087fab4`, `0x0087fdd9`;
+  the turn of the slider (`0x005919bf`); Monsoon (`0x0054038d`, `0x00540907`); em0220 flying back; em0080 pushed back; em0180 turning on; the lean at `0x004faf86`, `0x004fb238`.
+- **Patch:** `src/movespeed.inl`, 112 places, `[Fixes] MoveSpeedFix` (needs `EnemyTimingFix`). A speed that is damped as `k ^ step` gets the factor `(1 - k^m) / (1 - k)`, so the whole way is the one at 60 fps.
+  Only the frame multiplier is taken out or put in, never slow motion. `tests/test_movespeed.cpp` runs every generated stub and whole moves.
+- **Not patched, correct as they are:** `0x008adbe7` (0.4) happens once, at the start of a move; `0x00674c08` hands over the way of one frame, as wanted.
+- The turn helpers are in section 54. The 112 places were played on 2026-12-23.
+
+## 53. Radar: the map does not fit its icons (static and measured in a recording, 2026-12-23)
+
+Reported by the player at 1920x1200: the map moves in a wrong way and the enemies' red dots go through walls. Not a timing fault.
+- The buildings on the radar are a 3D model (`RadarMapObj`) that `cRadarMapManager` (`0x00c46690`) puts in front of the game camera. The frame, Raiden's mark,
+  the grid and the icons are UI. `0x00c2fd40` takes the frame's centre in UI pixels (1094, 144 on 1280x720), asks `ScreenToWorld` (`0x00d9fab0`) for the world
+  position there and builds the model's matrix; the same matrix and `WorldToScreen` give the pixels of the icons.
+- **Cause:** our own HudAspect (section 26). It scales what the UI draws, so at 1920x1200 the frame's centre moves from y = 240 to 276, and the way of an icon from
+  the centre shrinks by 10% in y. The model kept its old place. 16:9 screens are not affected.
+- **Measured** in a 60 fps recording, Raiden standing and turning: the map turns around a point 30 to 36 pixels above his mark (22 pairs of frames, steps of 6 pixels).
+- **Patch:** `src/radarmap.inl`, 6 calls, part of `[Display] HudAspect`. `0x00c2ff1a` gets the point where the centre is really drawn; the four icon calls
+  (`0x00c46cef`, `0x00c46d76`, `0x00c46df5`, `0x00c46e7e`) go through the same wrapper as the other markers; the grid's call (`0x00c4696f`) keeps its way in screen pixels.
+  `tests/test_radarmap.cpp` compares where the model and the icons are drawn at five sizes. Confirmed in game by the player.
+
+## 54. Turning towards a target (static, 2026-12-23)
+
+The game turns things with a few helpers that take a share of the angle that is left and a largest angle, both per call.
+- **Characters turn too fast.** `0x00a8db10` (49 calls), `0x00755760`, `0x00b069d0`, `0x00660780` (43 of 45 calls), `0x00848b40` (5) and the slerp `0x00ddefe0` get constants:
+  shares from 0.05 to 0.35, largest angles from 3 to 16 degrees. At 240 fps they run four times as often. Some callers scale the largest angle by the step already; only the share
+  is corrected there. Two calls (`0x0075ad09`, `0x00b0bf39`) pass `1 - k ^ step` and were right. Five slerps were corrected before (section 44).
+- **Homing bullets and missiles turn too slowly.** `0x00acc460` (39 calls, `BehaviorBulletBase` and its classes) multiplies the share and the largest angle by the bullet's step
+  (`+0xf20`), because its last argument is always 1. In 35 calls the largest angle contains the step already, so at 240 fps the limit was a quarter of the original.
+  This helper was first listed as too fast; reading every caller showed the opposite.
+- Three calls pass `k ^ step` as the share (`0x00ad4694`, `0x00adb84c`, `0x00b00a90`): it grows towards 1 with short steps. The step is taken out again.
+- **Patch:** `src/turnspeed.inl`, 143 constants and 40 calls, `[Fixes] TurnSpeedFix` (needs `EnemyTimingFix`). Shares become `1 - (1 - k) ^ m`, constant limits `k * m`, limits
+  with the step twice are divided by `m`. Slow motion is not touched. The tables come from `turngen.py` (not published), which walks back from each call to the constant.
+  `tests/test_turnspeed.cpp` turns characters and missiles at 60, 120, 240 and 360 fps.
+- **Left alone:** `0x004ef95c`, whose result does not seem to be fed back. Played on 2026-12-23: nothing wrong seen.

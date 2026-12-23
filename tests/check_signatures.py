@@ -89,6 +89,10 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          # physics sleep counters (physsleep.inl): step call -> 0x931170, three body loops, two world counters
          "PhysStepCall": (0xA54767, bytes.fromhex("E804CAEDFF")),
          "SleepBodyA": (0x11E8A1F, bytes.fromhex("0FB6460940884609A8037513")), "SleepBodyB": (0x11E9389, bytes.fromhex("0FB6460940884609A8030F85")),
+         # script of the scene after RAY's throw (intcounters.inl)
+         # logo movie (titlemovie.inl): arguments and the call 0x12E2580
+         "MovieDue": (0xDFAB7D, bytes.fromhex("8B46208D5424545250E8F5794E00")),
+         "ScriptRay": (0xD60787, bytes.fromhex("FF44241033F6")),
          "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
          "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000")),
          "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00")),
@@ -201,6 +205,30 @@ SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "Pi
               "MarkerWait": (0xD01806, bytes.fromhex("FF466C39466C")), "MenuFade": (0x9C0284, bytes.fromhex("D9E8DCC1D9C9")),
               "PromptHide": (0xD3E09C, bytes.fromhex("291D")), "WaitExit": (0xB3B077, bytes.fromhex("33C05EC3")),
               "PanelStep": (0xD39425, bytes.fromhex("DCC9D9E8D8D2DFE0F6C4417506DDDAD9C1D9CAD9C3D8A604010000D9E1DECAD8D1DFE0F6C4417506DDD9D9C0D9C9"))})
+# Ground contact (groundcontact.inl)
+SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
+              "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
+              "FreeFallKeep": (0xBDEAB1, bytes.fromhex("D98064010000")), "DiveRollKeep": (0xBCA3C5, bytes.fromhex("D98064010000"))})
+# Boss and lock-on camera (cameraease.inl): CALL pow -> 1 - (1 - k)^mult, and hooks
+def _ease_pow():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "cameraease.inl"), encoding="utf-8").read()
+    t = t[t.index("VA_EASE_POW[] = {"):]
+    return [int(v, 16) for v in re.findall(r"0x(00D[0-9A-F]{5}),", t[:t.index("};")])]
+EASE_POW = _ease_pow()
+assert len(EASE_POW) == 78 and len(set(EASE_POW)) == 78
+SITES.update({"EasePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5))) for i, v in enumerate(EASE_POW)})
+def _game_pow():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "easepow.inl"), encoding="utf-8").read()
+    return [[int(v, 16) for v in re.findall(r"0x(00[0-9A-F]{6}),", t[t.index(n + "[] = {"):].split("};")[0])] for n in ("VA_SHARE_POW", "VA_RATE_POW", "VA_FORCE_POW")]
+GAME_POW = _game_pow()
+assert [len(x) for x in GAME_POW] == [60, 5, 10] and len(set(sum(GAME_POW, []) + EASE_POW)) == 75 + len(EASE_POW)
+SITES.update({"GamePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5))) for i, v in enumerate(sum(GAME_POW, []))})
+SITES.update({"LockPitch": (0xDC4175, bytes.fromhex("D84C2414DEC2")), "BattlePoint": (0xDC6E46, bytes.fromhex("D9471CD94720")),
+              "FreePoint": (0xDB3613, bytes.fromhex("D9411CD94120")), "HeightBlend": (0xDB2607, bytes.fromhex("D8AEC0070000")),
+              "HeightBlend2": (0xDB37F7, bytes.fromhex("D8AEC0070000")), "AutoPitch": (0xDA4561, bytes.fromhex("D88EE0060000")),
+              "MotionCam": (0xDBD2A6, bytes.fromhex("D9E8D886F0000000"))})
 # Tables of timers2.inl (section 44): constants, stubs with their original bytes, dice rolls
 def _more():
     import os, re
@@ -229,22 +257,69 @@ assert not {0xBE4D65, 0xBE4D6B, 0x89B168, 0x89B16E, 0x8CCAB4, 0x8CCABA, 0x9B854F
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
 
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
+# stepspeed.inl (section 50): speeds that contain the step already
+SITES.update({"StepSpeed%d" % i: (v, bytes.fromhex(b)) for i, (v, b) in enumerate((
+    (0x42799B, "D98610090000"), (0x42AF85, "D98610090000"), (0x4303B9, "D88E10090000"), (0x5F75CB, "D88E20090000"), (0x5F96AF, "D88E20090000"),
+    (0x53BA3D, "D88E10090000"), (0x53BF63, "D98610090000"), (0x53C58F, "01BEA4180000")))})
+SITES["StageSpin"] = (0x9F8739, b"\xE8" + struct.pack("<i", 0xA92FF0 - (0x9F8739 + 5)))
+STEP_SPEED = [(0x42FEAA, 0x163B728), (0x43010A, 0x163B728), (0x637757, 0x1643668), (0x729657, 0x1643668), (0xB4B247, 0x1643668),
+              (0x4E4E7E, 0x163BAD8), (0x6E200E, 0x163BAD8), (0x7E7B0E, 0x163BAD8)]
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
 CARRY_SLOW = (0x5B2779, 0x01643120)
 # The red low-health layer: the UI draw queue, and the draw method in the vtables of its two classes
 SITES["UiEnqueue"] = (0xA30800, bytes.fromhex("538B5C2408"))
 TINT_DRAW_SLOTS = (0x16B8EA0, 0x16B8EE4)
 
+RELOCATED.update({"StepSpeedConst%d" % i: (v, c, 0x0D) for i, (v, c) in enumerate(STEP_SPEED)})
+WHEEL_TURN = [(0x53B372, 0x163BAF8), (0x53C0CF, 0x163BAF8)]   # FLD [0.3]
+assert not [(a, v) for a in _R + _OLD for v, _ in STEP_SPEED + WHEEL_TURN if a[0] < v + 6 and v < a[1]]
+# movespeed.inl (section 52): sites and constants are read from the file
+def _moves():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "movespeed.inl"), encoding="utf-8").read()
+    sites = [(int(v, 16), bytes([int(o, 16), int(m, 16)]) + struct.pack("<I", int(d, 16)))
+             for v, o, m, d in re.findall(r"\{ 0x(00[0-9A-F]{6}), 0x(D[89]), 0x([0-9A-F]{2}), 0x([0-9A-F]{4}), k", t)]
+    consts = [int(x, 16) for x in re.findall(r"\{ 0x(01[0-9A-F]{6}), [-0-9.e]+f, k", t)]
+    return sites, [(int(v, 16), int(o, 16), int(m, 16), consts[int(i)]) for v, i, o, m in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d), 0x(D[89]), 0x([0-9A-F]{2}) \}", t)]
+MOVE_SITES, MOVE_CONSTS = _moves()
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (99, 12)
+SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
+SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))
+_M = sorted([(v, v + 6) for v, _ in MOVE_SITES] + [(v[0], v[0] + 6) for v in MOVE_CONSTS] + [(0x8B2F5B, 0x8B2F60)])
+assert all(a[1] <= b[0] for a, b in zip(_M, _M[1:]))
+_ALL = _R + _OLD + [(v, v + 6) for v, _ in STEP_SPEED + WHEEL_TURN] + [(v, v + len(b)) for k, (v, b) in SITES.items() if not k.startswith("Move")]
+assert not [(a, b) for a in _M for b in _ALL if a[0] < b[1] and b[0] < a[1]]
+# A single push at the start of a move (0x008ADBE7), and a way of one frame that is used as one (0x00674C08)
+assert not {0x8ADBE7, 0x674C08} & {a[0] for a in _M}
+
+# turnspeed.inl (section 54): constants and calls are read from the file
+def _turns():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "turnspeed.inl"), encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ 0x(01[0-9A-F]{6}), [-0-9.e]+f, k", t)]
+    calls = {}
+    for name, target in (("BULLET_TURN", 0xACC460), ("BULLET_POW", 0xACC460), ("BULLET_POW_FREE", 0xACC460), ("ANGLE_POW", 0xA8DB10), ("SLERP", 0xDDEFE0)):
+        for x in re.findall(r"0x(00[0-9A-F]{6})", re.search(r"VA_%s_CALLS\[\] = \{(.*?)\};" % name, t, re.S).group(1)): calls[int(x, 16)] = target
+    return [(int(v, 16), 0xD9, 0x05, consts[int(i)]) for v, i in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d+) \}", t)], calls
+TURN_CONSTS, TURN_CALLS = _turns()
+assert (len(TURN_CONSTS), len(TURN_CALLS)) == (143, 40)
+SITES.update({"TurnCall%X" % v: (v, b"\xE8" + struct.pack("<i", t - (v + 5))) for v, t in TURN_CALLS.items()})
+_T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_CALLS])
+assert all(a[1] <= b[0] for a, b in zip(_T, _T[1:]))
+assert not [(a, b) for a in _T for b in _ALL + _M if a[0] < b[1] and b[0] < a[1]]
+MOVE_CONSTS += TURN_CONSTS
+
 def check_hud_aspect(h, delta):
-    """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
+    """The call sites and matrix pushes of src/hudaspect.inl, src/shake.inl and src/radarmap.inl, read from those files."""
     import os, re
     d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-    src = "".join(open(os.path.join(d, f), encoding="utf-8").read() for f in ("hudaspect.inl", "shake.inl"))
+    src = "".join(open(os.path.join(d, f), encoding="utf-8").read() for f in ("hudaspect.inl", "shake.inl", "radarmap.inl"))
     def arr(name):
         return [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]+", re.search(r"\b%s(?:\[\d*\])\s*=\s*\{(.*?)\};" % name, src, re.S).group(1))]
     bad = 0
     for sites, target in (("VA_UI_MTX_3D_CALLS", 0xCACBD0), ("VA_UI_MTX_FLAG_CALLS", 0xCACC70), ("VA_UI_MTX_ORTHO_CALLS", 0xCACC90),
-                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_SHAKE_CALLS", 0xDB1E20), ("VA_WTS_UI_CALLS", 0xD9FA80)):
+                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_SHAKE_CALLS", 0xDB1E20), ("VA_WTS_UI_CALLS", 0xD9FA80),
+                          ("VA_RADAR_CENTRE_CALLS", 0xD9FAB0), ("VA_RADAR_GRID_CALLS", 0xD9FA80), ("VA_RADAR_ICON_CALLS", 0xD9FA80)):
         for va in arr(sites):
             p = read(h, va + delta, 5)
             if p[0] != 0xE8 or va + 5 + struct.unpack("<i", p[1:])[0] != target:
@@ -305,7 +380,9 @@ try:
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
-    for va, k in LOOK_STEPS:
+    bad = sum(read(pi.hProcess, va + delta, 6) != bytes([op, m]) + struct.pack("<I", (k + delta) & 0xFFFFFFFF) for va, op, m, k in MOVE_CONSTS)
+    print("Constants of movespeed.inl and turnspeed.inl: %d sites, %d wrong %s" % (len(MOVE_CONSTS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
+    for va, k in LOOK_STEPS + WHEEL_TURN:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
     got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)

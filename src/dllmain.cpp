@@ -250,6 +250,9 @@ static void UpdateTimeSteps();               // timesteps.inl
 static void UpdateRushBlock();               // rushblock.inl
 static void UpdateMoreTimers();              // moretimers.inl
 static void UpdateMoreSteps();               // moresteps.inl
+static void UpdateStepSpeed();               // stepspeed.inl
+static void UpdateMoveSpeed();               // movespeed.inl
+static void UpdateTurnSpeed();               // turnspeed.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -290,6 +293,9 @@ static void UpdateFrameScalars()
     UpdateRushBlock();
     UpdateMoreTimers();   // after g_uiScale
     UpdateMoreSteps();
+    UpdateStepSpeed();
+    UpdateMoveSpeed();
+    UpdateTurnSpeed();
 }
 
 extern "C" {
@@ -968,6 +974,7 @@ static void PollPreset()
 static void PhotoTick(float dt);   // photomode.inl
 static void PhotoDraw();           // photomode.inl
 static void WeaponSwitchTick();    // weaponswitch.inl
+static void UiDiagTick();          // uidiag.inl
 static void CheatTick();           // cheats.inl
 static void TracePads();           // after the .inl includes
 static void PadInputTick();        // padinput.inl
@@ -1152,6 +1159,7 @@ extern "C" void __cdecl LimiterHook()
         static int32_t seen = 0;
         if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
     }
+    UiDiagTick();
     UpdateFrameScalars();
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
     UpdateRepeatTick(mode30);
@@ -2744,6 +2752,7 @@ static void InstallCrashGuards()
 #include "cheats.inl"
 #include "buttonicons.inl"
 #include "movieaspect.inl"
+#include "titlemovie.inl"
 #include "viewfrustum.inl"
 #include "widelayers.inl"
 #include "padinput.inl"
@@ -2758,6 +2767,12 @@ static void InstallCrashGuards()
 #include "rushblock.inl"
 #include "moretimers.inl"
 #include "moresteps.inl"
+#include "stepspeed.inl"
+#include "movespeed.inl"
+#include "turnspeed.inl"
+#include "groundcontact.inl"
+#include "easepow.inl"
+#include "cameraease.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2828,6 +2843,7 @@ static void Install()
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
     if (g_displayOn) InstallMovieAspect();
+    InstallTitleMovie(ini);
     if (g_displayOn) InstallViewFrustum();
     if (g_displayOn) InstallWideLayers();
     InstallDebris(ini);
@@ -2924,7 +2940,13 @@ static void Install()
     InstallIntCounters(ini);
     InstallUiCounters(ini);
     InstallMoreTimers(ini);
+    InstallGroundContact(ini);
+    InstallEasePow(ini);
+    InstallCameraEase(ini);
     InstallMoreSteps(ini);
+    InstallStepSpeed(ini);
+    InstallMoveSpeed(ini);
+    InstallTurnSpeed(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);

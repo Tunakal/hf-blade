@@ -163,9 +163,20 @@ extern "C" void __cdecl MarkTintQuad(uint8_t* quad)
     if (!logged) { logged = true; Log("HUD aspect: the red low-health layer covers the whole screen."); }
 }
 
+#include "uidiag.inl"
 extern "C" __declspec(naked) void UiEnqueueHook()
 {
     __asm {
+        cmp   dword ptr [g_logUiOrder], 0
+        je    tint
+        pushad
+        push  dword ptr [esp + 0x2C]        // order, layer, object: each PUSH moves the next one to the same place
+        push  dword ptr [esp + 0x2C]
+        push  dword ptr [esp + 0x2C]
+        call  UiDiagAdd
+        add   esp, 12
+        popad
+    tint:
         cmp   dword ptr [g_tintDraws], 0
         je    plain
         pushad
@@ -292,10 +303,15 @@ static bool UiCallsTo(const uintptr_t* sites, size_t n, uintptr_t target)
     return true;
 }
 
+#include "radarmap.inl"
+
 static void InstallHudAspect(const char* ini)
 {
     if (!GetPrivateProfileIntA("Display", "HudAspect", cfg::kHudAspect, ini)) { Log("HUD aspect: off (HudAspect=0)."); return; }
     g_logUiQuads = GetPrivateProfileIntA("Display", "LogUiQuads", 0, ini);
+    g_logUiOrder = GetPrivateProfileIntA("Display", "LogUiOrder", 0, ini);
+    g_uiDevice = At<void**>(0x01F206D4);
+    g_uiDrawDelayIni = g_uiDrawDelay = GetPrivateProfileIntA("Display", "UiDrawDelay", 0, ini);
     bool ok = true;
     for (int i = 0; i < 3; ++i) {
         const uint32_t m = uint32_t(VA_UI_MTX[i] + g_delta);
@@ -329,5 +345,6 @@ static void InstallHudAspect(const char* ini)
     WriteJmp(VA_UI_QUAD_PUSH[1], &UiQuadFlagHook, 7);
     WriteJmp(VA_UI_QUAD_PUSH[2], &UiQuad2dHook, 7);
     InstallTintAspect();
+    InstallRadarMap();
     Log("HUD aspect: the UI keeps its 16:9 proportions (%u marker calls).", (unsigned)_countof(VA_WTS_UI_CALLS));
 }
