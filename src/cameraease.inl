@@ -3,62 +3,7 @@
 // read the multiplier, but as k ^ mult instead of 1 - (1 - k) ^ mult. At 60 fps both are k. At 240 fps a share of 0.3 became 0.74
 // per frame instead of 0.085: the camera jumped to a new target within one or two frames.
 
-static const uintptr_t VA_POW = 0x00FDC1F0;   // ST0 = ST1 ^ ST0, pops one
-extern "C" { uintptr_t g_powAddr = 0; int32_t g_easePow = 1; }
-
-// In: ST1 = share k, ST0 = exponent. Out: ST0 = 1 - (1 - k) ^ exponent. With F9, or a share that is not between 0 and 1: the game's own.
-// Uses one x87 slot more than its input. Changes flags only.
-extern "C" __declspec(naked) void EasePow()
-{
-    __asm {
-        cmp   dword ptr [g_easePow], 0
-        je    game
-        push  eax
-        fxch  st(1)
-        fld1
-        fcomp st(1)
-        fnstsw ax
-        test  ah, 0x41          // 1 <= k
-        jnz   other
-        ftst
-        fnstsw ax
-        test  ah, 0x41          // k <= 0
-        jnz   other
-        fld1
-        fsubrp st(1), st(0)     // 1 - k
-        fyl2x                   // exponent * log2(1 - k)
-        fld   st(0)
-        frndint
-        fsub  st(1), st(0)
-        fxch  st(1)
-        f2xm1
-        fld1
-        faddp st(1), st(0)
-        fscale
-        fstp  st(1)
-        fld1
-        fsubrp st(1), st(0)
-        pop   eax
-        ret
-    other:
-        fxch  st(1)
-        pop   eax
-    game:
-        jmp   dword ptr [g_powAddr]
-    }
-}
-// ST0 = share per 60 Hz frame -> share of this frame
-extern "C" __declspec(naked) void EaseShare()
-{
-    __asm {
-        cmp   dword ptr [g_camScale], 0x3F800000
-        je    same
-        fld   dword ptr [g_camScale]
-        jmp   EasePow
-    same:
-        ret
-    }
-}
+// The functions are in easepow.inl.
 
 // Every "CALL pow" of the camera code (0x00DA0000..0x00DD4000) whose result is a share of a gap. Left out: six in easing curves
 // (0x00DA5909, 0x00DA5956, 0x00DA6B95, 0x00DA6C00, 0x00DB5213, 0x00DB524C) and six with k = 1.
@@ -145,14 +90,8 @@ static const struct { const char* name; uintptr_t va; uint8_t len, orig[8]; void
 static void InstallCameraEase(const char* ini)
 {
     if (!GetPrivateProfileIntA("Fixes", "CameraFollowFix", 1, ini)) return;   // InstallCamFollow logs it
-    g_powAddr = VA_POW + g_delta;
     unsigned n = 0, m = 0;
-    for (uintptr_t va : VA_EASE_POW) {
-        uint8_t call[5] = { 0xE8 };
-        const int32_t rel = int32_t(VA_POW - (va + 5));
-        memcpy(call + 1, &rel, sizeof rel);
-        if (Matches("EasePow", va, call, sizeof call)) { WriteCall(va, &EasePow, sizeof call); ++n; }
-    }
+    for (uintptr_t va : VA_EASE_POW) n += RedirectPow("EasePow", va, &EasePow);
     for (const auto& s : CAMERA_SITES)
         if (Matches(s.name, s.va, s.orig, s.len)) { WriteCall(s.va, reinterpret_cast<const void*>(s.stub), s.len); ++m; }
     Log("Boss and lock-on camera: %u of %u eases with the right formula, %u of %u steps in real time.", n, (unsigned)_countof(VA_EASE_POW), m, (unsigned)_countof(CAMERA_SITES));

@@ -1,4 +1,4 @@
-// Runs the hooks of src/cameraease.inl outside the game: the gap left after some 60 Hz frames must not depend on the frame rate. Exit code 0 = pass.
+// Runs the functions of src/easepow.inl and the hooks of src/cameraease.inl outside the game: the gap left after some 60 Hz frames must not depend on the frame rate. Exit code 0 = pass.
 // Build and run (x86): cl /nologo /O2 /EHsc /Fobuild\ /Febuild\test_cameraease.exe tests\test_cameraease.cpp && build\test_cameraease.exe
 #include <windows.h>
 #include <cstdint>
@@ -10,6 +10,7 @@ static uintptr_t g_delta = 0;
 static bool Matches(const char*, uintptr_t, const uint8_t*, size_t) { return false; }
 static void Log(const char*, ...) {}
 static void WriteCall(uintptr_t, const void*, size_t) {}
+#include "../src/easepow.inl"
 #include "../src/cameraease.inl"
 
 static int bad = 0;
@@ -36,7 +37,7 @@ extern "C" __declspec(naked) void GamePow()   // like 0x00FDC1F0 for positive ba
         ret
     }
 }
-static double Pow(float k, float e)   // with five values below the input: at most 8 slots may be used
+static double Pow(float k, float e, void (*pow60)() = &EasePow)   // with five values below the input: at most 8 slots may be used
 {
     double r = 0; int intact = 0; float five = 5.0f;
     __asm {
@@ -49,7 +50,7 @@ static double Pow(float k, float e)   // with five values below the input: at mo
         mov   eax, 0x1234
         fld   k
         fld   e
-        call  EasePow
+        call  pow60
         fstp  r
         fcomp five
         mov   ebx, eax
@@ -149,8 +150,19 @@ int main()
         F(0x7C0) = 120; Check("height blend", m, 0, One(&HeightBlendHook, 1), 120 - m, 1e-4);
         F(0xF0) = 10; Check("animation time", m, 0, Motion(), 10 + m, 1e-5);
     }
-    Check("stopped", 0.3, 0, Pow(0.3f, 0), 0, 1e-7);   // the game's formula jumps to the target here
-    g_easePow = 0; Check("F9", 0.3, 0.25, Pow(0.3f, 0.25f), pow(0.3, 0.25), 1e-6); g_easePow = 1;
+    // Slow motion s: the same as the game at 60 fps, where the step is s
+    for (float m : { 0.5f, 0.4f, 0.25f, 1.0f / 6 }) for (float s : { 1.0f, 0.3f, 0.05f }) for (float k : { 0.02f, 0.08f, 0.3f, 0.6f }) {
+        g_camScale = m;
+        const double at60 = pow(double(k), double(s));
+        Check("share, slow motion", k, m * s, pow(1 - Pow(k, m * s), 1 / m), 1 - at60, 1e-5);
+        Check("force", k, m * s, Pow(k, m * s, &ForcePow), at60, 1e-5);
+        Check("rate", k, m * s, pow(1 - Pow(k, m * s, &RatePow) * m * s, 1 / m), 1 - at60 * s, 1e-5);
+    }
+    for (auto f : { &EasePow, &ForcePow, &RatePow }) {
+        g_camScale = 1; Check("60 fps", 0.3, 0.4, Pow(0.3f, 0.4f, f), pow(0.3, 0.4), 1e-6);   // also F9
+        g_camScale = 0.25f; Check("k above 1", 1.5, 0.25, Pow(1.5f, 0.25f, f), pow(1.5, 0.25), 1e-6); Check("step 0", 0.3, 0, Pow(0.3f, 0, f), 1, 1e-6);
+    }
+    printf("force of 0.02 at 240 fps: before %.2f, now %.2f\n", pow(0.02, 0.25), Pow(0.02f, 0.25f, &ForcePow));
     for (float k : { 0.08f, 0.2f, 0.3f }) {
         double now = 1, old = 1, sixty = 1;
         for (int i = 0; i < 2; ++i) sixty *= 1 - k;

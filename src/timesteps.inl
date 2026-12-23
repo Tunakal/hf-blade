@@ -200,6 +200,8 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     // section 46: lock-on camera (blend, yaw twice), height of the battle and free camera, automatic yaw
     { 0x00DC6F9F, 0xD8, 0x0D, 71 }, { 0x00DC3F10, 0xD8, 0x0D, 9 }, { 0x00DC3F92, 0xD8, 0x0D, 4 }, { 0x00DB257A, 0xD8, 0x0D, 72 }, { 0x00DB376A, 0xD8, 0x0D, 72 },
     { 0x00DA44BC, 0xD8, 0x0D, 73 },
+    // section 47: largest step of an ease whose share is corrected in easepow.inl
+    { 0x00481A25, 0xD9, 0x05, 3 }, { 0x006BDE75, 0xD9, 0x05, 3 }, { 0x007B3CB5, 0xD9, 0x05, 3 },
 };
 
 static void ScaleStep(TimeStep& t)

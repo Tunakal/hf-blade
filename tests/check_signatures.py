@@ -214,6 +214,13 @@ def _ease_pow():
 EASE_POW = _ease_pow()
 assert len(EASE_POW) == 78 and len(set(EASE_POW)) == 78
 SITES.update({"EasePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5))) for i, v in enumerate(EASE_POW)})
+def _game_pow():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "easepow.inl"), encoding="utf-8").read()
+    return [[int(v, 16) for v in re.findall(r"0x(00[0-9A-F]{6}),", t[t.index(n + "[] = {"):].split("};")[0])] for n in ("VA_SHARE_POW", "VA_RATE_POW", "VA_FORCE_POW")]
+GAME_POW = _game_pow()
+assert [len(x) for x in GAME_POW] == [60, 5, 10] and len(set(sum(GAME_POW, []) + EASE_POW)) == 75 + len(EASE_POW)
+SITES.update({"GamePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5))) for i, v in enumerate(sum(GAME_POW, []))})
 SITES.update({"LockPitch": (0xDC4175, bytes.fromhex("D84C2414DEC2")), "BattlePoint": (0xDC6E46, bytes.fromhex("D9471CD94720")),
               "FreePoint": (0xDB3613, bytes.fromhex("D9411CD94120")), "HeightBlend": (0xDB2607, bytes.fromhex("D8AEC0070000")),
               "HeightBlend2": (0xDB37F7, bytes.fromhex("D8AEC0070000")), "AutoPitch": (0xDA4561, bytes.fromhex("D88EE0060000")),

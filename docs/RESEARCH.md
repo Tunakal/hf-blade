@@ -1613,5 +1613,22 @@ the game's own. The others get `1 - (1 - k) ^ mult` or a scaled step. `tests/tes
 target of 360 fps: in 65 s of the RAY fight no sudden jump to a new target; the sharpest changes of the picture were the ends of Blade Mode, a parry, objects in front of the camera and
 turns over several frames.
 
-**Left:** in RAY's mash QTE on the tower the view still changes in one step about 0.35 s after the prompt; its camera is not known, nor whether the original does the same. The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
+**Left:** the view step in RAY's mash QTE on the tower went away with section 47. The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
 enemy and player code (for example `0x0047d3cc`, `0x00551893`, `0x00b8032e`, `0x00bdb48b`), not patched yet.
+
+## 47. The same wrong formula in enemy and player code (static, 2026-12-23)
+
+Section 46 found `k ^ mult` used as the share of an ease in the cameras. A small tracker followed the result of all 546 calls of the power function below `0x00da0000` through
+the x87 code to the place where it is stored. Most are right (`x *= k ^ step`, `1 - k ^ step`). 75 are not:
+- **60 shares of a gap** (`x += (target - x) * k ^ step`): enemies' aim and turn values, and characters pulled to their partner in a grab or paired attack
+  (`0x0046ae6c`, `0x00b9a628`, `0x00bea683` and copies). At 240 fps they were at the target within one or two frames.
+- **5 for Raiden's glide toward the target of an attack** (`+0x1020`): the result is a speed, multiplied by the step again when it is used (`0x00c06c90`).
+- **10 forces of swinging or hovering bodies** (`0x004998eb` and copies, `0x006154b4`): 0.002 to 0.02 per frame, multiplied by the step afterwards. As `0.02 ^ 0.25` the force
+  was 0.38 at 240 fps, 19 times too strong.
+
+**Patch** (`src/easepow.inl`, `[Fixes] EnemyTimingFix`): the calls go to functions that give the 60 fps result over the same time. In slow motion the game itself uses
+`k ^ slow` at 60 fps; that is kept, also for the cameras of section 46. Three eases have a largest step of 0.1 per frame, now scaled (`0x00481a25`, `0x006bde75`, `0x007b3cb5`).
+`tests/test_cameraease.cpp` checks shares, speeds and forces at several frame rates and slow-motion factors. Played for about eight minutes without a visible fault; which enemies are affected was not traced.
+
+**Diagnostic for the menu flicker of issue 4** (`src/uidiag.inl`, `[Display] LogUiOrder=1`, off by default): the UI is queued by several worker threads and sorted by an order number,
+then by arrival. The log shows every 2 s whether quads of different threads share a number, which quads change colour or texture for a single frame, and which change most often.
