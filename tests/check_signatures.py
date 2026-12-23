@@ -205,6 +205,19 @@ SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "Pi
 SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
               "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
               "FreeFallKeep": (0xBDEAB1, bytes.fromhex("D98064010000")), "DiveRollKeep": (0xBCA3C5, bytes.fromhex("D98064010000"))})
+# Boss and lock-on camera (cameraease.inl): CALL pow -> 1 - (1 - k)^mult, and hooks
+def _ease_pow():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "cameraease.inl"), encoding="utf-8").read()
+    t = t[t.index("VA_EASE_POW[] = {"):]
+    return [int(v, 16) for v in re.findall(r"0x(00D[0-9A-F]{5}),", t[:t.index("};")])]
+EASE_POW = _ease_pow()
+assert len(EASE_POW) == 78 and len(set(EASE_POW)) == 78
+SITES.update({"EasePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5))) for i, v in enumerate(EASE_POW)})
+SITES.update({"LockPitch": (0xDC4175, bytes.fromhex("D84C2414DEC2")), "BattlePoint": (0xDC6E46, bytes.fromhex("D9471CD94720")),
+              "FreePoint": (0xDB3613, bytes.fromhex("D9411CD94120")), "HeightBlend": (0xDB2607, bytes.fromhex("D8AEC0070000")),
+              "HeightBlend2": (0xDB37F7, bytes.fromhex("D8AEC0070000")), "AutoPitch": (0xDA4561, bytes.fromhex("D88EE0060000")),
+              "MotionCam": (0xDBD2A6, bytes.fromhex("D9E8D886F0000000"))})
 # Tables of timers2.inl (section 44): constants, stubs with their original bytes, dice rolls
 def _more():
     import os, re

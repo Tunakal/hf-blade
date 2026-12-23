@@ -1594,3 +1594,24 @@ the repeated floating and landing did not occur; the missile jumps and the tower
 
 **Not a fault:** the slow motion after a part of METAL GEAR RAY is cut asks for 60 frames at rate 0.01 (`0x00ae9c45` -> `0x00b7ab80`) and is counted with the multiplier
 (`0x00bc27f1`): 1.0 s at every frame rate, as in the player's clip.
+
+## 46. Camera snapping to a new target (static, 2026-12-23)
+
+Reported in GitHub issue 4: at 240 fps the camera jumps to another enemy or weak point almost at once, most visible against METAL GEAR RAY.
+
+**Cause 1, a mistake in the game.** The boss cameras do read the multiplier, but turn the share `k` of an ease into `k ^ mult` (power function `0x00fdc1f0`) instead of
+`1 - (1 - k) ^ mult`. Both are `k` at 60 fps. At 240 fps 0.3 becomes 0.74 per frame instead of 0.085: 99.99% of the way in 33 ms instead of 51%.
+The state is `0x00dd1c90` with `[cam+0x8B4]` = 1 (RAY, `0x00dc98b0`), 2 (tower), 3 (`BELL`), 4 (`NEWTOWER`). 78 calls between `0x00da1000` and `0x00dc9d12` / `0x00dca70f` use the
+result as a share; six more are part of easing curves and six have k = 1.
+
+**Cause 2, shares without the multiplier** in the cameras for normal enemies: lock-on blend 0.08 (`0x00dc6f9f`), yaw 0.3 and 0.1 (`0x00dc3f10`, `0x00dc3f92`), pitch (`0x00dc4175`);
+battle and free camera: followed point (`0x00dc6e46`, `0x00db3613`), height 0.2 (`0x00db257a`, `0x00db376a`) with a blend over 120 frames (`0x00db2607`, `0x00db37f7`), automatic
+turning (`0x00da44bc`, `0x00da4561`); a camera that follows an animation adds 1 per frame when the animation has no step (`0x00dbd2a6`).
+
+**Patch** (`src/cameraease.inl`, constants in `timesteps.inl`, `[Fixes] CameraFollowFix`): the 78 calls go to a function with the right formula; shares of 1 or more, and F9, use
+the game's own. The others get `1 - (1 - k) ^ mult` or a scaled step. `tests/test_cameraease.cpp` compares the gap after the same time at seven frame rates. Played on 2026-12-23 at a
+target of 360 fps: in 65 s of the RAY fight no sudden jump to a new target; the sharpest changes of the picture were the ends of Blade Mode, a parry, objects in front of the camera and
+turns over several frames.
+
+**Left:** in RAY's mash QTE on the tower the view still changes in one step about 0.35 s after the prompt; its camera is not known, nor whether the original does the same. The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
+enemy and player code (for example `0x0047d3cc`, `0x00551893`, `0x00b8032e`, `0x00bdb48b`), not patched yet.

@@ -79,6 +79,9 @@ static TimeStep g_timeSteps[] = {
     { 0x018B6548, 0.100000001f, kUiStep, 0.100000001f },
     { 0x0163B958, 60.0f, kInverse, 60.0f },   // seconds left -> frames left
     { 0x016456A8, 0.930000007f, kKeep, 0.930000007f },
+    { 0x0163CF84, 0.0799999982f, kEase, 0.0799999982f },
+    { 0x0163B7D4, 0.200000003f, kEase, 0.200000003f },
+    { 0x0163B5E4, 0.5f, kEase, 0.5f },
 };
 // address, opcode bytes (D8 25 FSUB, D8 05 FADD, D8 0D FMUL, D9 05 FLD), index into g_timeSteps
 static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] = {
@@ -194,6 +197,9 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     { 0x00BE05B8, 0xD8, 0x0D, 69 },
     // falling without the stick (action 0xB); the twin with the stick, 0x00BC0593, is in timers2.inl
     { 0x00BC0544, 0xD9, 0x05, 70 },
+    // section 46: lock-on camera (blend, yaw twice), height of the battle and free camera, automatic yaw
+    { 0x00DC6F9F, 0xD8, 0x0D, 71 }, { 0x00DC3F10, 0xD8, 0x0D, 9 }, { 0x00DC3F92, 0xD8, 0x0D, 4 }, { 0x00DB257A, 0xD8, 0x0D, 72 }, { 0x00DB376A, 0xD8, 0x0D, 72 },
+    { 0x00DA44BC, 0xD8, 0x0D, 73 },
 };
 
 static void ScaleStep(TimeStep& t)

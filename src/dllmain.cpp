@@ -249,6 +249,7 @@ static void UpdateCamEase();                 // camfollow.inl
 static void UpdateTimeSteps();               // timesteps.inl
 static void UpdateRushBlock();               // rushblock.inl
 static void UpdateMoreTimers();              // moretimers.inl
+extern "C" { extern int32_t g_easePow; }     // cameraease.inl
 static void UpdateMoreSteps();               // moresteps.inl
 static void UpdateFrameScalars()
 {
@@ -263,6 +264,7 @@ static void UpdateFrameScalars()
     g_camScale = scale ? mult : 1.0f;
     g_carrySlow = 0.024f * g_camScale;
     UpdateCamEase();
+    g_easePow = g_hfrOn;
     // F9 off: every hook sees 1.0 and the counters step by 1 per frame, as in the game.
     static float one = 1.0f;
     const uintptr_t multAt = g_hfrOn ? 0x01BE942C + g_delta : reinterpret_cast<uintptr_t>(&one);
@@ -2759,6 +2761,7 @@ static void InstallCrashGuards()
 #include "moretimers.inl"
 #include "moresteps.inl"
 #include "groundcontact.inl"
+#include "cameraease.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2926,6 +2929,7 @@ static void Install()
     InstallUiCounters(ini);
     InstallMoreTimers(ini);
     InstallGroundContact(ini);
+    InstallCameraEase(ini);
     InstallMoreSteps(ini);
     InstallJump(ini);
     InstallBlade(ini);
