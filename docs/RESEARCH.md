@@ -1679,3 +1679,25 @@ Reported in GitHub issue 4: the lightning on the main-menu logo depends on the f
 - **Diagnostic** (`LogUiOrder=1`): "ui alpha" = parts queued with a clearly different opacity than in the last frame, "ui race" = parts changed between queue and drawing, "ui list" = the queue
   when the number of parts changed, "ui gpu" = blend states and shader constants that differ from the last frame.
   `UiDrawDelay=N` starts the drawing N ms late, `-N` switches that on and off every 4 s.
+
+## 50. Enemy moves that are too slow at high frame rates (static, 2026-12-23)
+
+Reported by a player on Nexus: boss Sam, after losing his sword, charges and grabs slowly and at close range.
+- Boss Sam is Em0020 (dispatcher `0x00438a80`). His lunge without the sword is `0x00430290` (animations 0x144, 0x145, 0x149). Closer than 9 units the animation speed is
+  `distance / 9 * [+0x910] * 1.2` (`0x004303b9`); from 9 units on it is 1.2. `[+0x910]` is the time step, and the animation is scaled by time again, so at 240 fps the
+  lunge ran at a quarter of its speed, only at close range.
+- This is the mistake of the jump (section 25) and of Blade Mode (section 13, cause 7): a speed that already contains the step. The sweep of section 44 looked for changes **without**
+  time, so it could not find time counted twice. A scan for `[+0x910]` and getRate() stored in a field (183 places; most are distances of one frame, which is right) found:
+
+| What | Where | Patch |
+|---|---|---|
+| Sam's dash, animation speed for the distance | `0x0042799b`, `0x0042af85` | step / mult |
+| Sam's lunge without his sword | `0x004303b9` | step / mult |
+| Sam pushed back, start speed 0.1 | `0x0042feaa`, `0x0043010a` | constant / mult |
+| start of a fall, -0.03 (three copies) | `0x00637757`, `0x00729657`, `0x00b4b247` | constant / mult |
+| jump of an enemy class, 0.03 | `0x005f75cb`, `0x005f96af` | (2 + mult) / (3 mult), as for Raiden |
+| `speed = speed * 0.8 * step` per frame (three copies) | `0x004e4e7e`, `0x006e200e`, `0x007e7b0e` | 0.8 ^ mult / mult; it stopped far too soon |
+
+- **Patch:** `src/stepspeed.inl`, `[Fixes] EnemyTimingFix`, the jumps `JumpFix`. Same as the game at 60 fps. `tests/test_stepspeed.cpp`.
+- **Left alone:** `+0x894` in `0x004290a0` and `0x004229c0` (Sam): the position comes from a path in these states, so the value should not matter; blend times at `0x004c0911`, `0x004ce230`.
+- Played 2026-12-23: from the red flash to the hit 1.0 to 1.3 s at 200 to 240 fps, 1.2 s at 60 fps. Every lunge was parried, so the grab itself was not seen.

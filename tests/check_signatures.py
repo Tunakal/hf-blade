@@ -257,11 +257,19 @@ assert not {0xBE4D65, 0xBE4D6B, 0x89B168, 0x89B16E, 0x8CCAB4, 0x8CCABA, 0x9B854F
 SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA + 5)))
 
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
+# stepspeed.inl (section 50): speeds that contain the step already
+SITES.update({"StepSpeed%d" % i: (v, bytes.fromhex(b)) for i, (v, b) in enumerate((
+    (0x42799B, "D98610090000"), (0x42AF85, "D98610090000"), (0x4303B9, "D88E10090000"), (0x5F75CB, "D88E20090000"), (0x5F96AF, "D88E20090000")))})
+STEP_SPEED = [(0x42FEAA, 0x163B728), (0x43010A, 0x163B728), (0x637757, 0x1643668), (0x729657, 0x1643668), (0xB4B247, 0x1643668),
+              (0x4E4E7E, 0x163BAD8), (0x6E200E, 0x163BAD8), (0x7E7B0E, 0x163BAD8)]
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
 CARRY_SLOW = (0x5B2779, 0x01643120)
 # The red low-health layer: the UI draw queue, and the draw method in the vtables of its two classes
 SITES["UiEnqueue"] = (0xA30800, bytes.fromhex("538B5C2408"))
 TINT_DRAW_SLOTS = (0x16B8EA0, 0x16B8EE4)
+
+RELOCATED.update({"StepSpeedConst%d" % i: (v, c, 0x0D) for i, (v, c) in enumerate(STEP_SPEED)})
+assert not [(a, v) for a in _R + _OLD for v, _ in STEP_SPEED if a[0] < v + 6 and v < a[1]]
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
