@@ -1018,7 +1018,7 @@ Reported on Nexus: jumps are lower and shorter with the unlocked frame rate.
 - **Markers** (lock-on, Blade Mode boxes, enemy tags) get their pixel position from the game camera,
   `Camera::WorldToScreen` `0x00d9fa80` on `0x01bea1d0`. The 60 calls from UI code (`0x00cb0000` to
   `0x00d45000`) go through a wrapper that moves the result outwards by the same factor, so it lands on the
-  target. The other 78 callers are gameplay code and are untouched. A target outside the 16:9 area counts as
+  target. Five more calls belong to the radar (section 53). The other callers are gameplay code and are untouched. A target outside the 16:9 area counts as
   off-screen for the UI.
 - **Full-screen quads** keep the game's matrix:
   - shader kinds 1, 3 and 4 (quad `+0x0C`), which copy the screen (`0x00eb9070`) and draw it blurred or
@@ -1732,3 +1732,16 @@ Sections 50 and 51 followed values inside one function. A value can also be stor
   Only the frame multiplier is taken out or put in, never slow motion. `tests/test_movespeed.cpp` runs every generated stub and whole moves.
 - **Not patched, correct as they are:** `0x008adbe7` (0.4) happens once, at the start of a move; `0x00674c08` hands over the way of one frame, as wanted.
 - **Open:** the turn helpers with a share per call (`0x00a8db10`, `0x00acc460`, `0x00848b40`, `0x00755760`, `0x00b069d0`, `0x00660780`, `0x00ddefe0`), about 160 calls. The 112 places were played on 2026-12-23.
+
+## 53. Radar: the map does not fit its icons (static and measured in a recording, 2026-12-23)
+
+Reported by the player at 1920x1200: the map moves in a wrong way and the enemies' red dots go through walls. Not a timing fault.
+- The buildings on the radar are a 3D model (`RadarMapObj`) that `cRadarMapManager` (`0x00c46690`) puts in front of the game camera. The frame, Raiden's mark,
+  the grid and the icons are UI. `0x00c2fd40` takes the frame's centre in UI pixels (1094, 144 on 1280x720), asks `ScreenToWorld` (`0x00d9fab0`) for the world
+  position there and builds the model's matrix; the same matrix and `WorldToScreen` give the pixels of the icons.
+- **Cause:** our own HudAspect (section 26). It scales what the UI draws, so at 1920x1200 the frame's centre moves from y = 240 to 276, and the way of an icon from
+  the centre shrinks by 10% in y. The model kept its old place. 16:9 screens are not affected.
+- **Measured** in a 60 fps recording, Raiden standing and turning: the map turns around a point 30 to 36 pixels above his mark (22 pairs of frames, steps of 6 pixels).
+- **Patch:** `src/radarmap.inl`, 6 calls, part of `[Display] HudAspect`. `0x00c2ff1a` gets the point where the centre is really drawn; the four icon calls
+  (`0x00c46cef`, `0x00c46d76`, `0x00c46df5`, `0x00c46e7e`) go through the same wrapper as the other markers; the grid's call (`0x00c4696f`) keeps its way in screen pixels.
+  `tests/test_radarmap.cpp` compares where the model and the icons are drawn at five sizes. Confirmed in game by the player.

@@ -303,6 +303,8 @@ static bool UiCallsTo(const uintptr_t* sites, size_t n, uintptr_t target)
     return true;
 }
 
+#include "radarmap.inl"
+
 static void InstallHudAspect(const char* ini)
 {
     if (!GetPrivateProfileIntA("Display", "HudAspect", cfg::kHudAspect, ini)) { Log("HUD aspect: off (HudAspect=0)."); return; }
@@ -343,5 +345,6 @@ static void InstallHudAspect(const char* ini)
     WriteJmp(VA_UI_QUAD_PUSH[1], &UiQuadFlagHook, 7);
     WriteJmp(VA_UI_QUAD_PUSH[2], &UiQuad2dHook, 7);
     InstallTintAspect();
+    InstallRadarMap();
     Log("HUD aspect: the UI keeps its 16:9 proportions (%u marker calls).", (unsigned)_countof(VA_WTS_UI_CALLS));
 }

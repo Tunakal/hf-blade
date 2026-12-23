@@ -293,15 +293,16 @@ assert not [(a, b) for a in _M for b in _ALL if a[0] < b[1] and b[0] < a[1]]
 assert not {0x8ADBE7, 0x674C08} & {a[0] for a in _M}
 
 def check_hud_aspect(h, delta):
-    """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
+    """The call sites and matrix pushes of src/hudaspect.inl, src/shake.inl and src/radarmap.inl, read from those files."""
     import os, re
     d = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
-    src = "".join(open(os.path.join(d, f), encoding="utf-8").read() for f in ("hudaspect.inl", "shake.inl"))
+    src = "".join(open(os.path.join(d, f), encoding="utf-8").read() for f in ("hudaspect.inl", "shake.inl", "radarmap.inl"))
     def arr(name):
         return [int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]+", re.search(r"\b%s(?:\[\d*\])\s*=\s*\{(.*?)\};" % name, src, re.S).group(1))]
     bad = 0
     for sites, target in (("VA_UI_MTX_3D_CALLS", 0xCACBD0), ("VA_UI_MTX_FLAG_CALLS", 0xCACC70), ("VA_UI_MTX_ORTHO_CALLS", 0xCACC90),
-                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_SHAKE_CALLS", 0xDB1E20), ("VA_WTS_UI_CALLS", 0xD9FA80)):
+                          ("VA_UI_SCISSOR_CALLS", 0xF98BF0), ("VA_SHAKE_CALLS", 0xDB1E20), ("VA_WTS_UI_CALLS", 0xD9FA80),
+                          ("VA_RADAR_CENTRE_CALLS", 0xD9FAB0), ("VA_RADAR_GRID_CALLS", 0xD9FA80), ("VA_RADAR_ICON_CALLS", 0xD9FA80)):
         for va in arr(sites):
             p = read(h, va + delta, 5)
             if p[0] != 0xE8 or va + 5 + struct.unpack("<i", p[1:])[0] != target:
