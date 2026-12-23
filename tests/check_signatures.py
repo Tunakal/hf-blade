@@ -89,6 +89,8 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          # physics sleep counters (physsleep.inl): step call -> 0x931170, three body loops, two world counters
          "PhysStepCall": (0xA54767, bytes.fromhex("E804CAEDFF")),
          "SleepBodyA": (0x11E8A1F, bytes.fromhex("0FB6460940884609A8037513")), "SleepBodyB": (0x11E9389, bytes.fromhex("0FB6460940884609A8030F85")),
+         # script of the scene after RAY's throw (intcounters.inl)
+         "ScriptRay": (0xD60787, bytes.fromhex("FF44241033F6")),
          "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
          "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000")),
          "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00")),

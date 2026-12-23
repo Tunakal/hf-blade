@@ -1613,7 +1613,7 @@ the game's own. The others get `1 - (1 - k) ^ mult` or a scaled step. `tests/tes
 target of 360 fps: in 65 s of the RAY fight no sudden jump to a new target; the sharpest changes of the picture were the ends of Blade Mode, a parry, objects in front of the camera and
 turns over several frames.
 
-**Left:** the view step in RAY's mash QTE on the tower went away with section 47. The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
+**Left:** the view step in RAY's mash QTE on the tower went away with section 47 (see section 48). The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
 enemy and player code (for example `0x0047d3cc`, `0x00551893`, `0x00b8032e`, `0x00bdb48b`), not patched yet.
 
 ## 47. The same wrong formula in enemy and player code (static, 2026-12-23)
@@ -1632,3 +1632,23 @@ the x87 code to the place where it is stored. Most are right (`x *= k ^ step`, `
 
 **Diagnostic for the menu flicker of issue 4** (`src/uidiag.inl`, `[Display] LogUiOrder=1`, off by default): the UI is queued by several worker threads and sorted by an order number,
 then by arrival. The log shows every 2 s whether quads of different threads share a number, which quads change colour or texture for a single frame, and which change most often.
+
+## 48. RAY's throw cut short, cut trees flying apart (measured in the running game, then static, 2026-12-23)
+
+**The scene after RAY's throw.** At high frame rates the shot of Raiden hitting the tower was missing. The player state is `0x00548800` (action `0xF8`), RAY's `0x00558d60`. When RAY's
+last animation ends, event 3 is raised (`0x005597da`), the fight script plays `pl0010_908a.mot` on Raiden, and the script of the next part, "btl_ray02_2_end" (`0x00d60590`), waits before it
+asks for "btl_ray02_3_start". That wait is `INC [ESP+0x10]` at `0x00d60787`, compared with 120: one per rendered frame. Measured: 0.43 s at about 260 fps instead of 2 s.
+The earlier sweeps looked at counters in objects; this one is a local of a script. A scan of every script loop that waits for the next frame
+found no other whole-number counter of this kind.
+- **Patch** (`src/intcounters.inl`, `[Fixes] EnemyTimingFix`): the `INC` adds the whole 60 Hz ticks of the frame. Played on 2026-12-23: 2.13 s, and the shot of the impact is back.
+
+**The view step in the mash QTE on the tower** (section 46, "Left") is gone in the recording made with section 47: its two eases, `0x00549ade` and `0x00549bcf`, are among the 75.
+
+**Cut trees and lamps: no fault of the frame rate, nothing patched.** The upper part starts inside the stump, and Havok pushes the two apart. The original game does this too.
+- Each physics step removes a share of the overlap: tau 0.3, damping 0.9 (`0x011c00b0`, solver type 1), speed = tau / damping * depth / dt (`0x011b3078`, `0x011b5800`). The game does
+  one step per frame, so this speed does grow with the frame rate.
+- For a cut tree it does not matter: the overlap is so deep that the part reaches the limits of its body, 7.32 m/s and 10.2 rad/s, in the third step. Measured at 200 to 300 fps
+  (nine trees) and with F9 at 60 fps. How fast it falls to the side depends on the cut (6 to 10 rad/s across the trunk).
+- Tried and removed: scaling tau and the five values derived from it (`hkpWorld` `+0x1F4`, `+0x1FC`, `+0x240..0x24C`) by the frame multiplier. The trees behaved the same.
+  It would change every contact and joint, and no other fault is known that needs it.
+- `hkpRigidBody`: `+0x170` centre of mass, `+0x1A0` inverse inertia and mass, `+0x1B0` linear velocity, `+0x1C0` angular velocity.

@@ -97,6 +97,19 @@ extern "C" __declspec(naked) void CounterDown37E8()
     }
 }
 
+// Mission script of the RAY fight ("btl_ray02_2_end"): 120 frames, in which Raiden hits the tower, then the next part starts.
+// The count is a local of the script: "INC dword [ESP+0x10]; XOR ESI, ESI" (here one return address higher). Section 48.
+extern "C" __declspec(naked) void CounterScriptRay()
+{
+    __asm {
+        mov   esi, dword ptr [g_ticksSlow]
+        add   dword ptr [esp + 0x14], esi
+        xor   esi, esi
+        ret
+    }
+}
+static const uintptr_t VA_SCRIPT_RAY = 0x00D60787;
+
 // kind: 0 = MOV [ESI+off], EAX; 1 = INC [ESI+off]; 2 = ADD [ESI+off], -3; 3 = ADD [ESI+off], EBX (EBX = 1); 4 = DEC [ESI+off]; 5 = MOV [EBX+off], EAX
 static const struct { uintptr_t va; uint32_t off; uint8_t kind; void (*stub)(); } VA_INT_COUNTERS[] = {
     { 0x00BC0A40, 0x94C, 0, &CounterDown94C }, { 0x00BA6EA6, 0x94C, 0, &CounterDown94C }, { 0x0087994A, 0x94C, 0, &CounterDown94C },
@@ -134,6 +147,11 @@ static void InstallIntCounters(const char* ini)
         }
         WriteCall(c.va, reinterpret_cast<const void*>(c.stub), c.kind == 2 ? 7 : 6);
         ++n;
+    }
+    static const uint8_t script[] = { 0xFF, 0x44, 0x24, 0x10, 0x33, 0xF6 };
+    if (Matches("ScriptRay", VA_SCRIPT_RAY, script, sizeof script)) {
+        WriteCall(VA_SCRIPT_RAY, &CounterScriptRay, sizeof script);
+        Log("Counters: the scene after RAY's throw lasts as long as at 60 fps.");
     }
     Log("Counters: %u of %u whole-number character and enemy counters in real time.", n, (unsigned)_countof(VA_INT_COUNTERS));
 }
