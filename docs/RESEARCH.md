@@ -1566,3 +1566,31 @@ expression from 60 to 360 fps against the 60 fps result. The signature test comp
 counters of loading and of resource retries; input buffers that section 31 already covers; events that must happen on frame 1, 2, 5 of a sequence
 (`0x0042915b`, `0x0053c58f`, `0x00547523`); a one-time push at `0x0086701f` and copies; ray-test intervals of em0040. Uses of 1/60 as a constant and tests of the
 step against 1 were also listed: all are correct.
+
+## 45. Leaving the ground on uneven terrain, and the jump onto a missile (static, 2026-12-23)
+
+Reported in GitHub issue 4 for 0.4.0 at 240 fps: running over the uneven sand of R-01, Raiden floats, drops and lands about every 0.6 s; not in the ninja run.
+The boss-weapon switch was off in that session and patches nothing when it is off, so it is not involved. None of the mod's patches touches this code.
+
+**Cause: three things of the normal run (actions 0, 2, 3) count rendered frames.**
+- **Counter.** The character proxy (`[pl+0x764]`) counts physics steps without support at `+0x124` (`0x008e9a90`, one step per frame). The transitions of the three
+  actions (for example `0x00c0ec30`) start the fall, action 0xB, when it is above 20 and the player is not grounded (`+0x8A0`): 333 ms at 60 fps, 83 ms at 240.
+  `+0x120` (`0x008e98c7`) counts steps on something that is not ground, limits 60 and 120.
+- **Push.** On the ground `0x00b7ade0` sets the vertical speed to 0 and writes the move of the frame anew (`0x00b7b0d6` -> `0x008e0c00`). The physics step adds
+  gravity * dt^2 (`0x008e94f0`), which therefore never adds up: it is a constant speed of gravity * dt, 0.61 m/s at 60 fps and 0.15 at 240. A slope that falls away faster is lost.
+- **Reach.** The look-ahead that clears the counter (`0x00b86ea0`, cast `0x008eb310`) contains the move of one frame.
+- The ninja run (action 0x47) skips `0x00b7ade0`, does not read the counter and falls by a height, so it is right at every frame rate.
+
+**Patch** (`src/groundcontact.inl`, `[Fixes] GroundFix`, default 1, all or nothing): the counters step by whole 60 Hz ticks; while grounded the push gets
+`g / 3600 * step^2 * (1 / mult - 1)` added, which makes it 0.61 m/s at every frame rate; the look-ahead divides the move by the multiplier. In a small model of these steps on a
+bumpy slope there were 34 to 56 falls in 20 s at 240 fps, and the same number as at 60 fps with all three; any one or two of them were not enough.
+- Same file: the horizontal speed carried from the free run over an edge, `* 0.8` per frame (`0x00bdeab1`, `0x00bca3c5`). In `timesteps.inl`: the fall without the stick,
+  `* 0.93` per frame (`0x00bc0544`; its twin with the stick was already patched).
+- **Jump onto a missile** (`OvercomeMissileStatePl0010`, `0x00be03c0`): every frame it moves by the way that is left / (seconds left * 60). At 240 fps Raiden arrived far too early.
+  The 60 at `0x00be05b8` is divided by the multiplier.
+
+**Checks.** `tests/test_groundcontact.cpp` runs the hooks at six frame rates. Played on 2026-12-23 with a target of 360 fps: in a 23 s recording on the same beach
+the repeated floating and landing did not occur; the missile jumps and the tower run went through. Whether the reported trouble in the tower run came from these places is not known.
+
+**Not a fault:** the slow motion after a part of METAL GEAR RAY is cut asks for 60 frames at rate 0.01 (`0x00ae9c45` -> `0x00b7ab80`) and is counted with the multiplier
+(`0x00bc27f1`): 1.0 s at every frame rate, as in the player's clip.

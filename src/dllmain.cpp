@@ -2758,6 +2758,7 @@ static void InstallCrashGuards()
 #include "rushblock.inl"
 #include "moretimers.inl"
 #include "moresteps.inl"
+#include "groundcontact.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
 
 // For the frame-time log. 0x00CBC8F0 shows a QTE prompt and sets the flag; 0x00CBC9C0 hides it (RESEARCH 24).
@@ -2924,6 +2925,7 @@ static void Install()
     InstallIntCounters(ini);
     InstallUiCounters(ini);
     InstallMoreTimers(ini);
+    InstallGroundContact(ini);
     InstallMoreSteps(ini);
     InstallJump(ini);
     InstallBlade(ini);

@@ -77,6 +77,8 @@ static TimeStep g_timeSteps[] = {
     { 0x018B6554, 0.100000001f, kUiStep, 0.100000001f },
     { 0x018B6550, 0.100000001f, kUiStep, 0.100000001f },
     { 0x018B6548, 0.100000001f, kUiStep, 0.100000001f },
+    { 0x0163B958, 60.0f, kInverse, 60.0f },   // seconds left -> frames left
+    { 0x016456A8, 0.930000007f, kKeep, 0.930000007f },
 };
 // address, opcode bytes (D8 25 FSUB, D8 05 FADD, D8 0D FMUL, D9 05 FLD), index into g_timeSteps
 static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] = {
@@ -188,6 +190,10 @@ static const struct { uintptr_t va; uint8_t op, modrm, step; } VA_TIME_STEPS[] =
     { 0x00D26548, 0xD8, 0x05, 63 }, { 0x00CB9C42, 0xD9, 0x05, 39 }, { 0x00CB9F42, 0xD9, 0x05, 40 }, { 0x00CBA262, 0xD9, 0x05, 41 }, { 0x00CBA588, 0xD9, 0x05, 42 },
     { 0x00CBA7E0, 0xD9, 0x05, 64 }, { 0x00CBA814, 0xD9, 0x05, 64 }, { 0x00CBA88E, 0xD9, 0x05, 65 }, { 0x00CBA8E5, 0xD9, 0x05, 65 }, { 0x00CBAD8D, 0xD9, 0x05, 66 },
     { 0x00CBADDB, 0xD9, 0x05, 66 }, { 0x00CBAE84, 0xD9, 0x05, 67 }, { 0x00CBAED4, 0xD9, 0x05, 67 }, { 0x00CBAF6A, 0xD9, 0x05, 68 }, { 0x00CBAFC2, 0xD9, 0x05, 68 },
+    // section 45: jump onto a missile (OvercomeMissileStatePl0010): every frame the way that is left / (seconds left * 60)
+    { 0x00BE05B8, 0xD8, 0x0D, 69 },
+    // falling without the stick (action 0xB); the twin with the stick, 0x00BC0593, is in timers2.inl
+    { 0x00BC0544, 0xD9, 0x05, 70 },
 };
 
 static void ScaleStep(TimeStep& t)

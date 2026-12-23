@@ -201,6 +201,10 @@ SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "Pi
               "MarkerWait": (0xD01806, bytes.fromhex("FF466C39466C")), "MenuFade": (0x9C0284, bytes.fromhex("D9E8DCC1D9C9")),
               "PromptHide": (0xD3E09C, bytes.fromhex("291D")), "WaitExit": (0xB3B077, bytes.fromhex("33C05EC3")),
               "PanelStep": (0xD39425, bytes.fromhex("DCC9D9E8D8D2DFE0F6C4417506DDDAD9C1D9CAD9C3D8A604010000D9E1DECAD8D1DFE0F6C4417506DDD9D9C0D9C9"))})
+# Ground contact (groundcontact.inl)
+SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
+              "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
+              "FreeFallKeep": (0xBDEAB1, bytes.fromhex("D98064010000")), "DiveRollKeep": (0xBCA3C5, bytes.fromhex("D98064010000"))})
 # Tables of timers2.inl (section 44): constants, stubs with their original bytes, dice rolls
 def _more():
     import os, re
