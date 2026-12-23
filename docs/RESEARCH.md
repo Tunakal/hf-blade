@@ -1718,3 +1718,17 @@ It finds the known places and, besides the wheel:
 - `cScrObj` (stage objects): angle += speed * getRate() * getRate() / 60 (`0x009f8739`). Patched in the same way.
 - **Not patched:** life times of cut pieces (`BehaviorDebrisActor`, `BehaviorDebrisArmor`, `BehaviorDebrisEmActor`, `Em0010DebrisActor`: `0x005dab78`, `0x005dabc5`, `0x005ddfda`, `0x005de545`, `0x005de5ae`,
   `0x005e6685`, `0x005e66ee` and copies) are seconds * rate, so pieces stay up to four times longer at 240 fps. Correcting it would make them vanish sooner than players of the mod know.
+
+## 52. Moves that go too short or too far (static, 2026-12-23)
+
+Sections 50 and 51 followed values inside one function. A value can also be stored in one state of an object and used in the next, so this sweep compared every field with all its users.
+- **Units.** `+0x890..0x898` is a velocity per 60 Hz frame; the engine multiplies it by the step (`0x00ac41b0`, Raiden's classes `0x00b7ade0`). Root motion (`0x0044fd10`, `0x00e332b0`), `pos - [+0x900]`
+  and the difference of two points on a path are the way of **one rendered frame**: the step is in them already. `0x00a581b0` and `0x008e0c00`/`0x008e0c50` want such a way.
+- **Too short, a frame's way used as a speed:** Blade Wolf's running jump (`+0x5454`, and `0x008b2f5b`), em0220 following a path, em0040 released in the air, GEKKO leaving a jump path, the end of flight paths
+  (21 places), aim in front of the player (`0x005624e5` and copies: 1/16 at 240 fps; `0x00b24b41`: 1/4), soldiers that count as stopped below 0.01 per frame.
+- **Too far, a speed added once per rendered frame:** Raiden's 0.7 per frame (`0x00b9a069`, `0x00ba808f`) and `0x00bc6387`, `0x00bc6627`; the DLC characters `0x008ad94f`, `0x0087f946`, `0x0087fab4`, `0x0087fdd9`;
+  the turn of the slider (`0x005919bf`); Monsoon (`0x0054038d`, `0x00540907`); em0220 flying back; em0080 pushed back; em0180 turning on; the lean at `0x004faf86`, `0x004fb238`.
+- **Patch:** `src/movespeed.inl`, 112 places, `[Fixes] MoveSpeedFix` (needs `EnemyTimingFix`). A speed that is damped as `k ^ step` gets the factor `(1 - k^m) / (1 - k)`, so the whole way is the one at 60 fps.
+  Only the frame multiplier is taken out or put in, never slow motion. `tests/test_movespeed.cpp` runs every generated stub and whole moves.
+- **Not patched, correct as they are:** `0x008adbe7` (0.4) happens once, at the start of a move; `0x00674c08` hands over the way of one frame, as wanted.
+- **Open:** the turn helpers with a share per call (`0x00a8db10`, `0x00acc460`, `0x00848b40`, `0x00755760`, `0x00b069d0`, `0x00660780`, `0x00ddefe0`), about 160 calls. The 112 places were played on 2026-12-23.

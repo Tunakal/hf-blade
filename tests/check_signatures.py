@@ -273,6 +273,24 @@ TINT_DRAW_SLOTS = (0x16B8EA0, 0x16B8EE4)
 RELOCATED.update({"StepSpeedConst%d" % i: (v, c, 0x0D) for i, (v, c) in enumerate(STEP_SPEED)})
 WHEEL_TURN = [(0x53B372, 0x163BAF8), (0x53C0CF, 0x163BAF8)]   # FLD [0.3]
 assert not [(a, v) for a in _R + _OLD for v, _ in STEP_SPEED + WHEEL_TURN if a[0] < v + 6 and v < a[1]]
+# movespeed.inl (section 52): sites and constants are read from the file
+def _moves():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "movespeed.inl"), encoding="utf-8").read()
+    sites = [(int(v, 16), bytes([int(o, 16), int(m, 16)]) + struct.pack("<I", int(d, 16)))
+             for v, o, m, d in re.findall(r"\{ 0x(00[0-9A-F]{6}), 0x(D[89]), 0x([0-9A-F]{2}), 0x([0-9A-F]{4}), k", t)]
+    consts = [int(x, 16) for x in re.findall(r"\{ 0x(01[0-9A-F]{6}), [-0-9.e]+f, k", t)]
+    return sites, [(int(v, 16), int(o, 16), int(m, 16), consts[int(i)]) for v, i, o, m in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d), 0x(D[89]), 0x([0-9A-F]{2}) \}", t)]
+MOVE_SITES, MOVE_CONSTS = _moves()
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (99, 12)
+SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
+SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))
+_M = sorted([(v, v + 6) for v, _ in MOVE_SITES] + [(v[0], v[0] + 6) for v in MOVE_CONSTS] + [(0x8B2F5B, 0x8B2F60)])
+assert all(a[1] <= b[0] for a, b in zip(_M, _M[1:]))
+_ALL = _R + _OLD + [(v, v + 6) for v, _ in STEP_SPEED + WHEEL_TURN] + [(v, v + len(b)) for k, (v, b) in SITES.items() if not k.startswith("Move")]
+assert not [(a, b) for a in _M for b in _ALL if a[0] < b[1] and b[0] < a[1]]
+# A single push at the start of a move (0x008ADBE7), and a way of one frame that is used as one (0x00674C08)
+assert not {0x8ADBE7, 0x674C08} & {a[0] for a in _M}
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
@@ -344,6 +362,8 @@ try:
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
+    bad = sum(read(pi.hProcess, va + delta, 6) != bytes([op, m]) + struct.pack("<I", (k + delta) & 0xFFFFFFFF) for va, op, m, k in MOVE_CONSTS)
+    print("Constants of movespeed.inl: %d sites, %d wrong %s" % (len(MOVE_CONSTS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     for va, k in LOOK_STEPS + WHEEL_TURN:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
