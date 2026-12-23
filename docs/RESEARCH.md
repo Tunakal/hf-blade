@@ -1701,3 +1701,20 @@ Reported by a player on Nexus: boss Sam, after losing his sword, charges and gra
 - **Patch:** `src/stepspeed.inl`, `[Fixes] EnemyTimingFix`, the jumps `JumpFix`. Same as the game at 60 fps. `tests/test_stepspeed.cpp`.
 - **Left alone:** `+0x894` in `0x004290a0` and `0x004229c0` (Sam): the position comes from a path in these states, so the value should not matter; blend times at `0x004c0911`, `0x004ce230`.
 - Played 2026-12-23: from the red flash to the hit 1.0 to 1.3 s at 200 to 240 fps, 1.2 s at 60 fps. Every lunge was parried, so the grab itself was not seen.
+
+## 51. Monsoon's wheel does not come far enough (static, 2026-12-23)
+
+Reported in GitHub issue 4 with a clip (0.4.0 at 240 fps): the "wheel of death" stops short, so the player has to run to it to parry.
+- Monsoon is Em01a0. The attack is `0x00531070` (animation 0x32); it creates the object "Yoyo" (`0x000f00d5`, class `MonYoyoObj`), which moves by itself: `0x0053b0f0`.
+- **Rolling** (`0x0053b9fc`): `speed = (speed + 0.018 step) * 0.98 ^ step`; forward vector `speed * step` (`0x0053ba3d`); the velocity `+0x1840` eases to that vector; position += velocity * step
+  (`0x0053bac1`). The step is in it twice, so in the same time the wheel goes a quarter of the way at 240 fps. The way back (`0x0053bf63`, `0x0053bf7a`) has the same fault.
+- **On the ground:** `+0x18a4` counts frames of contact, and above 30 the wheel starts to roll: after 0.13 s instead of 0.5 s at 240 fps.
+- **Turning to the player:** 0.3 of the gap per frame (`0x0053b372`, `0x0053c0cf`); only its largest step was scaled by the game.
+- **Patch** (`src/stepspeed.inl`, `[Fixes] EnemyTimingFix`): as in section 50; the ground counter in 60 Hz ticks from the sixth frame on. `tests/test_stepspeed.cpp` runs the roll: within 3%
+  of the way at 60 fps, and `way * mult` without the patch. Played 2026-12-23: the wheel reaches the player again.
+
+The scan of section 50 only looked at fields. The wheel's value goes over the stack and a matrix helper (`0x01436f2c`), so a second scan follows values through the x87 stack, locals and that helper.
+It finds the known places and, besides the wheel:
+- `cScrObj` (stage objects): angle += speed * getRate() * getRate() / 60 (`0x009f8739`). Patched in the same way.
+- **Not patched:** life times of cut pieces (`BehaviorDebrisActor`, `BehaviorDebrisArmor`, `BehaviorDebrisEmActor`, `Em0010DebrisActor`: `0x005dab78`, `0x005dabc5`, `0x005ddfda`, `0x005de545`, `0x005de5ae`,
+  `0x005e6685`, `0x005e66ee` and copies) are seconds * rate, so pieces stay up to four times longer at 240 fps. Correcting it would make them vanish sooner than players of the mod know.

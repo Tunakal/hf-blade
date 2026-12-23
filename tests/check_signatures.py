@@ -259,7 +259,9 @@ SITES["RoomGate"] = (0xA4FCDA, b"\xE8" + struct.pack("<i", 0xCA5A30 - (0xA4FCDA 
 # Armstrong carrying the wreck: the per-frame move and FLD dword [0x01643120] (0.024)
 # stepspeed.inl (section 50): speeds that contain the step already
 SITES.update({"StepSpeed%d" % i: (v, bytes.fromhex(b)) for i, (v, b) in enumerate((
-    (0x42799B, "D98610090000"), (0x42AF85, "D98610090000"), (0x4303B9, "D88E10090000"), (0x5F75CB, "D88E20090000"), (0x5F96AF, "D88E20090000")))})
+    (0x42799B, "D98610090000"), (0x42AF85, "D98610090000"), (0x4303B9, "D88E10090000"), (0x5F75CB, "D88E20090000"), (0x5F96AF, "D88E20090000"),
+    (0x53BA3D, "D88E10090000"), (0x53BF63, "D98610090000"), (0x53C58F, "01BEA4180000")))})
+SITES["StageSpin"] = (0x9F8739, b"\xE8" + struct.pack("<i", 0xA92FF0 - (0x9F8739 + 5)))
 STEP_SPEED = [(0x42FEAA, 0x163B728), (0x43010A, 0x163B728), (0x637757, 0x1643668), (0x729657, 0x1643668), (0xB4B247, 0x1643668),
               (0x4E4E7E, 0x163BAD8), (0x6E200E, 0x163BAD8), (0x7E7B0E, 0x163BAD8)]
 SITES["CarryMove"] = (0x5B1FE8, bytes.fromhex("D94650D88620170000D95E50D98624170000D84654D95E54D98628170000D84658D95E58D9862C170000D8465CD95E5C"))
@@ -269,7 +271,8 @@ SITES["UiEnqueue"] = (0xA30800, bytes.fromhex("538B5C2408"))
 TINT_DRAW_SLOTS = (0x16B8EA0, 0x16B8EE4)
 
 RELOCATED.update({"StepSpeedConst%d" % i: (v, c, 0x0D) for i, (v, c) in enumerate(STEP_SPEED)})
-assert not [(a, v) for a in _R + _OLD for v, _ in STEP_SPEED if a[0] < v + 6 and v < a[1]]
+WHEEL_TURN = [(0x53B372, 0x163BAF8), (0x53C0CF, 0x163BAF8)]   # FLD [0.3]
+assert not [(a, v) for a in _R + _OLD for v, _ in STEP_SPEED + WHEEL_TURN if a[0] < v + 6 and v < a[1]]
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl and src/shake.inl, read from those files."""
@@ -341,7 +344,7 @@ try:
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
-    for va, k in LOOK_STEPS:
+    for va, k in LOOK_STEPS + WHEEL_TURN:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
     got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)
