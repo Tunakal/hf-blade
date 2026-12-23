@@ -91,7 +91,8 @@ The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
    The start-up logos can be skipped.
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
    slow-downs and hit-stop, jumps, parry windows, the camera, stick moves such as forward, forward + attack,
-   about 2,500 timers, eases and attack decisions of enemies and the player, the HUD and the menus.
+   about 2,500 timers, eases and attack decisions of enemies and the player, how far they move and how fast
+   they turn, the HUD and the menus.
 3. **Wide screens.** The "1920x1080" option is rendered at your screen's size with an aspect-correct
    FOV. The HUD keeps its 16:9 proportions, and camera shake can be reduced.
 4. **Debris and bodies** of your last cuts and kills stay on the ground (GEKKOs still explode).
