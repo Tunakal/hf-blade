@@ -1731,7 +1731,7 @@ Sections 50 and 51 followed values inside one function. A value can also be stor
 - **Patch:** `src/movespeed.inl`, 112 places, `[Fixes] MoveSpeedFix` (needs `EnemyTimingFix`). A speed that is damped as `k ^ step` gets the factor `(1 - k^m) / (1 - k)`, so the whole way is the one at 60 fps.
   Only the frame multiplier is taken out or put in, never slow motion. `tests/test_movespeed.cpp` runs every generated stub and whole moves.
 - **Not patched, correct as they are:** `0x008adbe7` (0.4) happens once, at the start of a move; `0x00674c08` hands over the way of one frame, as wanted.
-- **Open:** the turn helpers with a share per call (`0x00a8db10`, `0x00acc460`, `0x00848b40`, `0x00755760`, `0x00b069d0`, `0x00660780`, `0x00ddefe0`), about 160 calls. The 112 places were played on 2026-12-23.
+- The turn helpers are in section 54. The 112 places were played on 2026-12-23.
 
 ## 53. Radar: the map does not fit its icons (static and measured in a recording, 2026-12-23)
 
@@ -1745,3 +1745,18 @@ Reported by the player at 1920x1200: the map moves in a wrong way and the enemie
 - **Patch:** `src/radarmap.inl`, 6 calls, part of `[Display] HudAspect`. `0x00c2ff1a` gets the point where the centre is really drawn; the four icon calls
   (`0x00c46cef`, `0x00c46d76`, `0x00c46df5`, `0x00c46e7e`) go through the same wrapper as the other markers; the grid's call (`0x00c4696f`) keeps its way in screen pixels.
   `tests/test_radarmap.cpp` compares where the model and the icons are drawn at five sizes. Confirmed in game by the player.
+
+## 54. Turning towards a target (static, 2026-12-23)
+
+The game turns things with a few helpers that take a share of the angle that is left and a largest angle, both per call.
+- **Characters turn too fast.** `0x00a8db10` (49 calls), `0x00755760`, `0x00b069d0`, `0x00660780` (43 of 45 calls), `0x00848b40` (5) and the slerp `0x00ddefe0` get constants:
+  shares from 0.05 to 0.35, largest angles from 3 to 16 degrees. At 240 fps they run four times as often. Some callers scale the largest angle by the step already; only the share
+  is corrected there. Two calls (`0x0075ad09`, `0x00b0bf39`) pass `1 - k ^ step` and were right. Five slerps were corrected before (section 44).
+- **Homing bullets and missiles turn too slowly.** `0x00acc460` (39 calls, `BehaviorBulletBase` and its classes) multiplies the share and the largest angle by the bullet's step
+  (`+0xf20`), because its last argument is always 1. In 35 calls the largest angle contains the step already, so at 240 fps the limit was a quarter of the original.
+  This helper was first listed as too fast; reading every caller showed the opposite.
+- Three calls pass `k ^ step` as the share (`0x00ad4694`, `0x00adb84c`, `0x00b00a90`): it grows towards 1 with short steps. The step is taken out again.
+- **Patch:** `src/turnspeed.inl`, 143 constants and 40 calls, `[Fixes] TurnSpeedFix` (needs `EnemyTimingFix`). Shares become `1 - (1 - k) ^ m`, constant limits `k * m`, limits
+  with the step twice are divided by `m`. Slow motion is not touched. The tables come from `turngen.py` (not published), which walks back from each call to the constant.
+  `tests/test_turnspeed.cpp` turns characters and missiles at 60, 120, 240 and 360 fps.
+- **Left alone:** `0x004ef95c`, whose result does not seem to be fed back. Played on 2026-12-23: nothing wrong seen.

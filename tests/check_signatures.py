@@ -292,6 +292,23 @@ assert not [(a, b) for a in _M for b in _ALL if a[0] < b[1] and b[0] < a[1]]
 # A single push at the start of a move (0x008ADBE7), and a way of one frame that is used as one (0x00674C08)
 assert not {0x8ADBE7, 0x674C08} & {a[0] for a in _M}
 
+# turnspeed.inl (section 54): constants and calls are read from the file
+def _turns():
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "turnspeed.inl"), encoding="utf-8").read()
+    consts = [int(x, 16) for x in re.findall(r"\{ 0x(01[0-9A-F]{6}), [-0-9.e]+f, k", t)]
+    calls = {}
+    for name, target in (("BULLET_TURN", 0xACC460), ("BULLET_POW", 0xACC460), ("BULLET_POW_FREE", 0xACC460), ("ANGLE_POW", 0xA8DB10), ("SLERP", 0xDDEFE0)):
+        for x in re.findall(r"0x(00[0-9A-F]{6})", re.search(r"VA_%s_CALLS\[\] = \{(.*?)\};" % name, t, re.S).group(1)): calls[int(x, 16)] = target
+    return [(int(v, 16), 0xD9, 0x05, consts[int(i)]) for v, i in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d+) \}", t)], calls
+TURN_CONSTS, TURN_CALLS = _turns()
+assert (len(TURN_CONSTS), len(TURN_CALLS)) == (143, 40)
+SITES.update({"TurnCall%X" % v: (v, b"\xE8" + struct.pack("<i", t - (v + 5))) for v, t in TURN_CALLS.items()})
+_T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_CALLS])
+assert all(a[1] <= b[0] for a, b in zip(_T, _T[1:]))
+assert not [(a, b) for a in _T for b in _ALL + _M if a[0] < b[1] and b[0] < a[1]]
+MOVE_CONSTS += TURN_CONSTS
+
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl, src/shake.inl and src/radarmap.inl, read from those files."""
     import os, re
@@ -364,7 +381,7 @@ try:
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
     bad = sum(read(pi.hProcess, va + delta, 6) != bytes([op, m]) + struct.pack("<I", (k + delta) & 0xFFFFFFFF) for va, op, m, k in MOVE_CONSTS)
-    print("Constants of movespeed.inl: %d sites, %d wrong %s" % (len(MOVE_CONSTS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
+    print("Constants of movespeed.inl and turnspeed.inl: %d sites, %d wrong %s" % (len(MOVE_CONSTS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     for va, k in LOOK_STEPS + WHEEL_TURN:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want

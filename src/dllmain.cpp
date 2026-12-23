@@ -252,6 +252,7 @@ static void UpdateMoreTimers();              // moretimers.inl
 static void UpdateMoreSteps();               // moresteps.inl
 static void UpdateStepSpeed();               // stepspeed.inl
 static void UpdateMoveSpeed();               // movespeed.inl
+static void UpdateTurnSpeed();               // turnspeed.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -294,6 +295,7 @@ static void UpdateFrameScalars()
     UpdateMoreSteps();
     UpdateStepSpeed();
     UpdateMoveSpeed();
+    UpdateTurnSpeed();
 }
 
 extern "C" {
@@ -2767,6 +2769,7 @@ static void InstallCrashGuards()
 #include "moresteps.inl"
 #include "stepspeed.inl"
 #include "movespeed.inl"
+#include "turnspeed.inl"
 #include "groundcontact.inl"
 #include "easepow.inl"
 #include "cameraease.inl"
@@ -2943,6 +2946,7 @@ static void Install()
     InstallMoreSteps(ini);
     InstallStepSpeed(ini);
     InstallMoveSpeed(ini);
+    InstallTurnSpeed(ini);
     InstallJump(ini);
     InstallBlade(ini);
     InstallEffects(ini);
