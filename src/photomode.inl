@@ -211,6 +211,14 @@ extern "C" __declspec(naked) void PhotoUiExecHook()
         bt    dword ptr [g_uiLayerMask], edx
         jc    skip
     orig:
+        cmp   dword ptr [g_logUiOrder], 0   // diagnostic (uidiag.inl)
+        je    run
+        pushad
+        push  dword ptr [eax + 0x0C]
+        call  UiRaceDraw
+        add   esp, 4
+        popad
+    run:
         mov   ecx, dword ptr [eax + 0x0C]
         mov   eax, dword ptr [eax + 0x08]
         jmp   dword ptr [g_uiExecCont]

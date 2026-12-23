@@ -2746,6 +2746,7 @@ static void InstallCrashGuards()
 #include "cheats.inl"
 #include "buttonicons.inl"
 #include "movieaspect.inl"
+#include "titlemovie.inl"
 #include "viewfrustum.inl"
 #include "widelayers.inl"
 #include "padinput.inl"
@@ -2833,6 +2834,7 @@ static void Install()
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
     if (g_displayOn) InstallMovieAspect();
+    InstallTitleMovie(ini);
     if (g_displayOn) InstallViewFrustum();
     if (g_displayOn) InstallWideLayers();
     InstallDebris(ini);

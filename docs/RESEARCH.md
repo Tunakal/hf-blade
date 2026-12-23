@@ -1652,3 +1652,30 @@ found no other whole-number counter of this kind.
 - Tried and removed: scaling tau and the five values derived from it (`hkpWorld` `+0x1F4`, `+0x1FC`, `+0x240..0x24C`) by the frame multiplier. The trees behaved the same.
   It would change every contact and joint, and no other fault is known that needs it.
 - `hkpRigidBody`: `+0x170` centre of mass, `+0x1A0` inverse inertia and mass, `+0x1B0` linear velocity, `+0x1C0` angular velocity.
+
+## 49. The logo of the main menu too fast (clips, movie file, static, 2026-12-23)
+
+Reported in GitHub issue 4: the lightning on the main-menu logo depends on the frame rate.
+- **It is a movie.** Logo and lightning are `movie_ui/Title_Alpha.usm`: 136 pictures at 30 per second with an alpha channel, repeated. Comparing each picture of a clip with the file gives the speed:
+  the player's clip at 240 fps shows about 240 pictures per second, eight times too many, and 60 while the game ran at 60. Tunahan's clips at up to 360 fps show 30, on the title screen and
+  in the main menu. The player had come back to the menu after 25 minutes of play. Returning after half a minute of play, or minimising the game for 8 s, does not cause it here.
+- **Mechanism.** Per drawn frame `0x00dfab30` asks the movie library whether the next picture is due (`0x012e2580`, called at `0x00dfab86`). When the clock of the library is ahead of the movie the
+  answer is always yes, so each drawn frame moves it one picture. The original menu runs at 30 fps, where this is the right speed. Why the clock is ahead is not known.
+- **Patch** (`src/titlemovie.inl`, `[Fixes] LogoMovieFix`): for files in `movie_ui/` a picture is also due only when its own time has come. Cutscene movies are untouched. `tests/test_titlemovie.cpp`.
+  Played 2026-12-23 with the patch: 30 pictures per second. The patch had nothing to hold back (no "clock ran ahead" line), so it is only proven by the unit test.
+
+**Menu flicker, what is known now.** It happens while a box is open over the menu. Measured in the player's clip (30 frames per second, 1280x720), part by part, box open:
+- In a bad frame every part drawn after some point has about a quarter of its opacity (black texts too, so it is alpha, not colour). The point can fall between a row and its text. Later in the
+  drawing order, in the box, the parts are often right again. In most frames of the clip some parts are too faint. On Tunahan's computer the same screen is steady (clip of 2026-12-23).
+- 0.25 is also the time multiplier at 240 fps. Whether that is a coincidence is open.
+- The menu is not shown from a texture: no quad of the types 1 to 8 (`+0x78`) is queued while the box is open.
+- **Frame layout.** `0x00a4f560` runs two jobs at once: game logic (`0x00a4d130`) and the drawing of the queue of the last frame (`0x00a4d150` -> `0x00f9ae10`). Then the main thread queues the
+  next frame (`0x00a51080`, layouts on several workers). Queued parts are built new for each frame.
+- **Checked and not the cause at the title screen:** a queued part is not changed before it is drawn, not even when the drawing starts 4 ms late. The shared colours of the UI manager
+  (`0x01dc2020` to `0x01dc205c`) are only written in its constructor and in `0x00d1e1e0`.
+- **With the box open, 38 s at 240 fps on Tunahan's computer (1920x1200), half of it with the drawing 4 ms late:** no part changed between queue and drawing, none was queued with a different
+  opacity, no jump in the clip. So neither 240 fps nor the overlap of the two jobs is enough. The player says that it does not depend on the frame rate and suspects 2560x1440. This screen
+  cannot show that, so the next measurement has to be the player's.
+- **Diagnostic** (`LogUiOrder=1`): "ui alpha" = parts queued with a clearly different opacity than in the last frame, "ui race" = parts changed between queue and drawing, "ui list" = the queue
+  when the number of parts changed, "ui gpu" = blend states and shader constants that differ from the last frame.
+  `UiDrawDelay=N` starts the drawing N ms late, `-N` switches that on and off every 4 s.

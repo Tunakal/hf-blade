@@ -308,6 +308,8 @@ static void InstallHudAspect(const char* ini)
     if (!GetPrivateProfileIntA("Display", "HudAspect", cfg::kHudAspect, ini)) { Log("HUD aspect: off (HudAspect=0)."); return; }
     g_logUiQuads = GetPrivateProfileIntA("Display", "LogUiQuads", 0, ini);
     g_logUiOrder = GetPrivateProfileIntA("Display", "LogUiOrder", 0, ini);
+    g_uiDevice = At<void**>(0x01F206D4);
+    g_uiDrawDelayIni = g_uiDrawDelay = GetPrivateProfileIntA("Display", "UiDrawDelay", 0, ini);
     bool ok = true;
     for (int i = 0; i < 3; ++i) {
         const uint32_t m = uint32_t(VA_UI_MTX[i] + g_delta);
