@@ -280,17 +280,26 @@ def _moves():
     sites = [(int(v, 16), bytes([int(o, 16), int(m, 16)]) + struct.pack("<I", int(d, 16)))
              for v, o, m, d in re.findall(r"\{ 0x(00[0-9A-F]{6}), 0x(D[89]), 0x([0-9A-F]{2}), 0x([0-9A-F]{4}), k", t)]
     consts = [int(x, 16) for x in re.findall(r"\{ 0x(01[0-9A-F]{6}), [-0-9.e]+f, k", t)]
-    return sites, [(int(v, 16), int(o, 16), int(m, 16), consts[int(i)]) for v, i, o, m in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d), 0x(D[89]), 0x([0-9A-F]{2}) \}", t)]
+    return sites, [(int(v, 16), int(o, 16), int(m, 16), consts[int(i)]) for v, i, o, m in re.findall(r"\{ 0x(00[0-9A-F]{6}), (\d+), 0x(D[89]), 0x([0-9A-F]{2}) \}", t)]
 MOVE_SITES, MOVE_CONSTS = _moves()
-assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (99, 12)
+def _move_hooks():   # MOVE_HOOKS (section 57) and the values of the constants
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "movespeed.inl"), encoding="utf-8").read()
+    hooks = [(int(v, 16), bytes(int(x, 16) if x.strip() != "0" else 0 for x in b.split(","))[:int(n)], int(c, 16))
+             for v, n, b, c in re.findall(r"\{ 0x(00[0-9A-F]{6}), &\w+, (\d+), \{ ([^}]*) \}, (0x[0-9A-F]+|0) \}", t)]
+    return hooks, [(int(v, 16), float(x)) for v, x in re.findall(r"\{ 0x(01[0-9A-F]{6}), ([-0-9.e]+)f, k", t)] + [(0x16456A4, 90000.0)]
+MOVE_HOOKS, MOVE_VALUES = _move_hooks()
+assert len(MOVE_HOOKS) == 14 and all(len(b) >= 6 for _, b, _ in MOVE_HOOKS)
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (197, 114)
 SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
+SITES.update({"MoveSink%X" % v: (v, bytes.fromhex("DDD9D9EED91424")) for v in (0x4DB8DE, 0x6D6EDE, 0x7DDCDE)})
 SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))
-_M = sorted([(v, v + 6) for v, _ in MOVE_SITES] + [(v[0], v[0] + 6) for v in MOVE_CONSTS] + [(0x8B2F5B, 0x8B2F60)])
+_M = sorted([(v, v + 6) for v, _ in MOVE_SITES] + [(v[0], v[0] + 6) for v in MOVE_CONSTS] + [(0x8B2F5B, 0x8B2F60)] + [(v, v + len(b)) for v, b, _ in MOVE_HOOKS] + [(v, v + 7) for v in (0x4DB8DE, 0x6D6EDE, 0x7DDCDE)])
 assert all(a[1] <= b[0] for a, b in zip(_M, _M[1:]))
 _ALL = _R + _OLD + [(v, v + 6) for v, _ in STEP_SPEED + WHEEL_TURN] + [(v, v + len(b)) for k, (v, b) in SITES.items() if not k.startswith("Move")]
 assert not [(a, b) for a in _M for b in _ALL if a[0] < b[1] and b[0] < a[1]]
 # A single push at the start of a move (0x008ADBE7), and a way of one frame that is used as one (0x00674C08)
-assert not {0x8ADBE7, 0x674C08} & {a[0] for a in _M}
+assert not {0x8ADBE7, 0x674C08, 0x5B25AA} & {a[0] for a in _M}   # 0x005B25AA: has the step already
 
 # turnspeed.inl (section 54): constants and calls are read from the file
 def _turns():
@@ -308,6 +317,10 @@ _T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_
 assert all(a[1] <= b[0] for a, b in zip(_T, _T[1:]))
 assert not [(a, b) for a in _T for b in _ALL + _M if a[0] < b[1] and b[0] < a[1]]
 MOVE_CONSTS += TURN_CONSTS
+
+# screeneffects.inl (section 55): the grain shader (relocated operand) and the entries of an effect
+SITES["EffectEntry"] = (0xF12586, bytes.fromhex("F74304000000200F8501030000"))
+GRAIN_SHADER = (0xA20C59, 0x1EDCEA8)
 
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl, src/shake.inl and src/radarmap.inl, read from those files."""
@@ -382,6 +395,13 @@ try:
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
     bad = sum(read(pi.hProcess, va + delta, 6) != bytes([op, m]) + struct.pack("<I", (k + delta) & 0xFFFFFFFF) for va, op, m, k in MOVE_CONSTS)
     print("Constants of movespeed.inl and turnspeed.inl: %d sites, %d wrong %s" % (len(MOVE_CONSTS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
+    bad = 0
+    for va, sig, c in MOVE_HOOKS:
+        want = sig[:2] + struct.pack("<I", (c + delta) & 0xFFFFFFFF) + sig[6:] if c else sig
+        bad += read(pi.hProcess, va + delta, len(sig)) != want
+    print("Hooks of movespeed.inl: %d sites, %d wrong %s" % (len(MOVE_HOOKS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
+    bad = [hex(va) for va, x in MOVE_VALUES if read(pi.hProcess, va + delta, 4) != struct.pack("<f", x)]
+    print("Values of the constants of movespeed.inl: %d, wrong %s %s" % (len(MOVE_VALUES), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     for va, k in LOOK_STEPS + WHEEL_TURN:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
@@ -436,6 +456,8 @@ try:
     good = p[:2] == bytes.fromhex("C706") and struct.unpack("<I", p[2:])[0] == want
     print("Em0600Ctor %s (expect C706 %08X) %s" % (p.hex(" "), want, "OK" if good else "MISMATCH"))
     ok &= good
+    got = read(pi.hProcess, GRAIN_SHADER[0] + delta, 5); want = b"\xBE" + struct.pack("<I", (GRAIN_SHADER[1] + delta) & 0xFFFFFFFF)
+    print("GrainShader %s" % ("OK" if got == want else "MISMATCH")); ok &= got == want
     ok &= check_hud_aspect(pi.hProcess, delta)
     for va in (0xDB8113, 0xDA8529):   # culling frustum: the per-frame FOV updates
         c = read(pi.hProcess, va + delta, 5)

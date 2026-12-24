@@ -47,7 +47,7 @@
 #define IDC_HUDASPECT  1057
 #define IDC_L_SHAKE    1058
 #define IDC_SHAKE      1059
-#define IDC_NAV0       1060   // sidebar rows: IDC_NAV0 .. IDC_NAV0 + 8 (Play, Gameplay, Display, Controller, DualSense, Photo Mode, Cheats, Launcher, Log)
+#define IDC_NAV0       1060   // sidebar rows: IDC_NAV0 .. IDC_NAV0 + 9 (Play, Gameplay, Display, Effects, Controller, DualSense, Photo Mode, Cheats, Launcher, Log)
 #define IDC_PLAYBIG    1070
 #define IDC_SOUND      1071
 #define IDC_LOGVIEW    1072
@@ -65,4 +65,7 @@
 #define IDC_HAPSTR     1085
 #define IDC_DSINFO     1086   // what the last game start did with a DualSense
 #define IDC_SKIPLOGOS  1087   // [General] SkipLogos
+#define IDC_GRAIN      1088   // [Display] FilmGrain
+#define IDC_RIPPERGLOW 1089   // [Display] RipperGlow
+#define IDC_BLADEGLOW  1090   // [Display] BladeModeGlow
 #define IDC_LANGBTN    1080   // top bar: globe + language code, opens the language menu

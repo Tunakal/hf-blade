@@ -2770,6 +2770,7 @@ static void InstallCrashGuards()
 #include "stepspeed.inl"
 #include "movespeed.inl"
 #include "turnspeed.inl"
+#include "screeneffects.inl"
 #include "groundcontact.inl"
 #include "easepow.inl"
 #include "cameraease.inl"
@@ -2856,6 +2857,7 @@ static void Install()
     InstallWeaponSwitch(ini);
     InstallCheats();
     InstallShake();
+    InstallScreenEffects(ini);
     InstallButtonIcons(ini);
     InstallPadInput(ini);
     InstallLogoSkip(ini);
