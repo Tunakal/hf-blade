@@ -82,6 +82,8 @@ informal or formal "you" the way game menus in your language usually do, consist
 
 ## Meaning notes
 
+- `nav.effects` page: switches for effects the game draws over the picture. On = as in the original game. "Ripper Mode red glow" and
+  "Blade Mode blue glow" are coloured edges of the screen, not lights in the scene. "Film grain" is the fine noise of film.
 - "Blade Mode" is the game's slow-motion precise-cutting mode. A "button-mash QTE" is a quick-time event where
   you press a button repeatedly to fill a gauge; "QTE ease" makes that gauge drain more slowly.
 - "Render size" = the resolution the game draws at. "Supersampling" = drawing larger than the screen and

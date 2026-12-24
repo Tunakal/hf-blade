@@ -1763,3 +1763,16 @@ The game turns things with a few helpers that take a share of the angle that is 
   with the step twice are divided by `m`. Slow motion is not touched. The tables come from `turngen.py` (not published), which walks back from each call to the constant.
   `tests/test_turnspeed.cpp` turns characters and missiles at 60, 120, 240 and 360 fps.
 - **Left alone:** `0x004ef95c`, whose result does not seem to be fed back. Played on 2026-12-23: nothing wrong seen.
+
+## 55. Switches for film grain and the Ripper Mode and Blade Mode glow (static, 2026-12-24)
+
+Asked for in issue 14. All in `src/screeneffects.inl`, `[Display]`, default 1 = as in the game.
+- **`FilmGrain`:** the last full-screen pass `0x00a20b10` draws with the shader object `0x01edcea8` (`FilterShaderGatherNoise`), or with `0x01edce10` (`FilterShaderGather`) when
+  a virtual of the player asks for it. Both shaders do the same colours, bloom add and brightness; the first also multiplies the picture by `lerp(1, noise * colour, strength)`
+  (constants c189 and c190, values at `0x01b83d40` and `0x01b83d50`, set per area). With 0 the pass always takes the plain shader: the operand at `0x00a20c59`.
+- **`RipperGlow`:** Ripper Mode (`0x00b85190`) starts effect 100 of package 0x10010. Entries 10 to 12 cover the screen (red edges), the others are sparks and fire on the body.
+- **`BladeModeGlow`:** the player's slow-motion update `0x00bc27a0` starts effect 2 of package 0 (dark frame, blue dots and flare) in Blade Mode, and effect 0 (blue frame) in Ripper
+  Mode and in timed slow motion outside Blade Mode.
+- `0x00f12490` creates the entries of an effect and leaves out those with bit 0x20000000 at entry `+4`. The hook at `0x00f12586` also leaves out full-screen entries (int16 `+0x0e` = -3)
+  of the effects above: package at emitter `+0x60`, effect at `+0x68`. Slow motion, sounds and the red low-health edges (a UI layer, section 26e) do not depend on them.
+- `tests/test_screeneffects.cpp` runs the hook. Played on 2026-12-24: all three work, the low-health edges stay.

@@ -65,12 +65,13 @@ BEGIN
     CONTROL         "Play", IDC_NAV0, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Gameplay", IDC_NAV0 + 1, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Display", IDC_NAV0 + 2, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Controller", IDC_NAV0 + 3, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "DualSense", IDC_NAV0 + 4, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Photo Mode", IDC_NAV0 + 5, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Cheats", IDC_NAV0 + 6, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Launcher", IDC_NAV0 + 7, "Button", BTN, 0, 0, 10, 10
-    CONTROL         "Log", IDC_NAV0 + 8, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Effects", IDC_NAV0 + 3, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Controller", IDC_NAV0 + 4, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "DualSense", IDC_NAV0 + 5, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Photo Mode", IDC_NAV0 + 6, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Cheats", IDC_NAV0 + 7, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Launcher", IDC_NAV0 + 8, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Log", IDC_NAV0 + 9, "Button", BTN, 0, 0, 10, 10
     CONTROL         "", IDC_MUTE, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Language", IDC_LANGBTN, "Button", BTN, 0, 0, 10, 10
     CONTROL         "", IDC_XMIN, "Button", BS_OWNERDRAW, 0, 0, 10, 10
@@ -108,6 +109,9 @@ BEGIN
     CONTROL         "Keep the HUD's proportions", IDC_HUDASPECT, "Button", BTN, 0, 0, 10, 10
     LTEXT           "Screen shake", IDC_L_SHAKE, 0, 0, 10, 10, LBL
     COMBOBOX        IDC_SHAKE, 0, 0, 10, 10, CB_STYLE
+    CONTROL         "Film grain", IDC_GRAIN, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Ripper Mode red glow", IDC_RIPPERGLOW, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Blade Mode blue glow", IDC_BLADEGLOW, "Button", BTN, 0, 0, 10, 10
     LTEXT           "The mod replaces the game's 1920x1080 option. In the game's graphics settings, pick 1920x1080 and fullscreen; it is then rendered at the size chosen here, with no black bars.", IDC_RESNOTE, 0, 0, 10, 10
 
     // Controller

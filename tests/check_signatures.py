@@ -309,6 +309,10 @@ assert all(a[1] <= b[0] for a, b in zip(_T, _T[1:]))
 assert not [(a, b) for a in _T for b in _ALL + _M if a[0] < b[1] and b[0] < a[1]]
 MOVE_CONSTS += TURN_CONSTS
 
+# screeneffects.inl (section 55): the grain shader (relocated operand) and the entries of an effect
+SITES["EffectEntry"] = (0xF12586, bytes.fromhex("F74304000000200F8501030000"))
+GRAIN_SHADER = (0xA20C59, 0x1EDCEA8)
+
 def check_hud_aspect(h, delta):
     """The call sites and matrix pushes of src/hudaspect.inl, src/shake.inl and src/radarmap.inl, read from those files."""
     import os, re
@@ -436,6 +440,8 @@ try:
     good = p[:2] == bytes.fromhex("C706") and struct.unpack("<I", p[2:])[0] == want
     print("Em0600Ctor %s (expect C706 %08X) %s" % (p.hex(" "), want, "OK" if good else "MISMATCH"))
     ok &= good
+    got = read(pi.hProcess, GRAIN_SHADER[0] + delta, 5); want = b"\xBE" + struct.pack("<I", (GRAIN_SHADER[1] + delta) & 0xFFFFFFFF)
+    print("GrainShader %s" % ("OK" if got == want else "MISMATCH")); ok &= got == want
     ok &= check_hud_aspect(pi.hProcess, delta)
     for va in (0xDB8113, 0xDA8529):   # culling frustum: the per-frame FOV updates
         c = read(pi.hProcess, va + delta, 5)
