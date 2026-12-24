@@ -1776,3 +1776,56 @@ Asked for in issue 14. All in `src/screeneffects.inl`, `[Display]`, default 1 = 
 - `0x00f12490` creates the entries of an effect and leaves out those with bit 0x20000000 at entry `+4`. The hook at `0x00f12586` also leaves out full-screen entries (int16 `+0x0e` = -3)
   of the effects above: package at emitter `+0x60`, effect at `+0x68`. Slow motion, sounds and the red low-health edges (a UI layer, section 26e) do not depend on them.
 - `tests/test_screeneffects.cpp` runs the hook. Played on 2026-12-24: all three work, the low-health edges stay.
+
+## 56. Bridge prompt, Raptors in the lab, Sliders, GRAD (static, 2026-12-24)
+
+Reported in GitHub issue 4 with clips (0.4.2 at 240 fps). The sweep of section 44 looked for a constant added per frame. These are the forms it missed: a value from a
+parameter file or a function argument, a step counted per button press, and a movement next to a counter that the mod had already corrected.
+- **Bridge prompt (`OvercomeBridgeStatePl0010`, `0x00bcb5b0`).** Every press adds `step / 60 * 60` (`0x00bcbf93`) and three are needed: 3 presses at 60 fps, 12 at 240, in about a second.
+  The 60 is divided by the multiplier.
+- **Raptor out of its tank (em0060, `0x00447ab0`, copy `0x0077e230`): the mod's own mistake, since section 44.** After the jump the game lets it down by 0.2 per frame for 5 frames.
+  The mod counted the 5 frames in real time but left the 0.2 alone, so at 240 fps it went down by 4 instead of 1 and ended up below the floor (`0x00448023`). Being let down in the tank
+  (`0x00447c51`) had no time in it either.
+- **The same mistake with boss Sam:** `0x0042a121`, `0x0042a3ca` (0.06 and 0.03 per frame sideways; only the height next to them was corrected).
+- **Slider (em0120 and two copies):** the climbing speed grows by a parameter per frame (`0x004db970`, 26 calls), sinking has no step (`0x004db8de`), and so has the acceleration of the
+  attack from the air (`0x004e61c0` and others, 18 places). The same in em0100 (6 places) and in a gauge of a DLC character (`0x008c69a8`).
+- **GRAD (em0190 and copy):** it looks 10 or 14 frames ahead for walls with the way of one rendered frame, so at 240 fps only a quarter as far (21 places). While flying, 0.08 of the
+  gap to its place per frame (`0x0050009b`). Its walking speeds have the step. Whether this explains the clip, where it moves back very fast, is **not known**.
+- **Pulled towards the target during attacks:** 0.1 or 0.2 of the gap per frame in 12 places (`0x0045aa97`, `0x0052d157`, `0x00540da0`, `0x00b64006` and others).
+- **Patch:** `src/movespeed.inl`, `[Fixes] MoveSpeedFix`: 51 more stubs, 44 more constants, 3 hooks. `tests/test_movespeed.cpp` counts the presses, lets the Raptor down, lets a Slider climb
+  and GRAD fly at 60 to 360 fps, and shows that the unpatched moves fail.
+- **Left alone:** `0x005b25aa` (has the step). `0x00bae8d2` was left alone here and is corrected in section 57.
+- Played on 2026-12-24: the bridge prompt and the Raptors are right. The Sliders needed section 58. GRAD not played.
+
+## 57. Moves of the third timing sweep (static, 2026-12-24)
+
+A search for more faults like those of section 56. Numbers: 60 against 240 fps, worked out from the code, not measured.
+- **The mod's own mistakes (a timer made real time, the movement next to it not):** Raptor pushed back after a hit, `-0.025 * time left` per frame (`0x00451b08`, two copies), about 4 times
+  as far; one kind of falling bullet, whose gravity had the step but not its way (`0x00ada3d4`); the largest climb of a hovering vehicle, 0.03 per frame (`0x005d066d`, two more).
+- **Slider along a path and sideways:** a parameter is the way of one frame (`0x004e569d`, `0x004e468d`, 0.05 at `0x004e43af`, with copies): 4 times as fast.
+- **Playable Sam, four slides:** the way per frame shrinks with the step but is added per frame (`0x0087ac56`, `0x0087b3d7`, `0x0087b656`, `0x0087bd36`). What is left per frame is 0.96, 0.84 or a parameter.
+- **Monsoon:** flying at Raiden gains 0.08 or 0.03 of a direction per frame while 0.97 is kept with the step (`0x0053fce9`); hovering has neither the way nor the phase in time
+  (`0x00522abb`, `0x00522ae6`, `0x00522d19`, `0x00522d44`); what he throws turns after Raiden by 0.1 of the angle (`0x0052e978`, `0x005381a3` and others).
+- **Raiden:** narrow beams, 0.05 to 0.25 per frame in three states (`0x00bad4d6`, `0x00bae739`, `0x00baf0d4` and others; in the first state the same number is the distance of the ray casts,
+  which stays). Every step follows a ray that hits something; whether it is the walk itself or a correction towards the beam is open, but it is a way per frame in both cases. Three scripted jumps, a share of the gap equal to the part of the time that has passed, and a height (`0x00bdfd66`, `0x00be0862`, `0x00be0265`); pulled to a target, 0.3 of
+  the gap (`0x00b985ed`, `0x00b98c80`; the same number goes on to a turn that has the step); quick turn in the ninja run, stick let go by 0.15 in one frame (`0x00bdd7a7`).
+- **Raiden's attack in the air without a target (`0x00ba138d`):** a speed is added per frame. With a target the sum is written new every frame and is right, so only the way through
+  `0x00ba1336` is scaled.
+- **Five kinds of enemies pulled to the player,** 0.1 of the gap (`0x0046b72d`, `0x006a754d`, `0x0079eedc`, `0x0078f4b5`, `0x006289ae`, `0x0071ad1e`), and GRAD's turret and aim
+  (`0x00504593`, `0x005045a6`, `0x0050fb03`, with copies).
+- **Patch:** `src/movespeed.inl`: 12 more stubs, 51 more constants, 14 hooks. `tests/test_movespeed.cpp` runs every hook with stack and registers checked, and Sam's slide, the Raptor's push,
+  Monsoon's flight and hovering at 60 to 360 fps. `tests/check_signatures.py` also compares the values of the constants with the game.
+- **Not covered:** 65 of 106 player state classes, most physics impulses, menus. GRAD's fast retreat has no explanation yet. Played on 2026-12-24: the bridge and the Raptors are right, the Sliders
+  still arrived too fast (section 58).
+
+## 58. Moves along a curve (static, 2026-12-24)
+
+The Sliders still arrived too fast with sections 56 and 57 (played at 200 to 360 fps). They fly in along a Bezier curve (state `BezierMove`, `0x004e5090`).
+- **`0x00a581b0(out, distance, t)`** goes `distance` further along a curve and returns the new `t`. The step has to be in the distance. The earlier searches looked for sums and for moves
+  through a virtual call; here the place is simply overwritten with a point of the curve.
+- **Without the step:** Slider, 0.25 per frame (`0x004e521c`, two copies): 15 units a second at 60 fps, 60 at 240. Its roll out of a curve, 0.005 per frame (`0x004e5323`), while rolling in was
+  corrected already. Boss Sam, 0.49 per frame (`0x004229c0`). Two groups of enemies, 0.3 (`0x004802b0`) and 0.15 (`0x0062ff40`) per frame, and enemies on a rail (`0x004815f0`, `0x00481c90`,
+  `0x00482270`, `0x00491ba0`), all with two copies: speed, and a push that keeps 0.7 per frame.
+- **`0x00418220` (boss Sam)** returns `max(0.4, 0.0392 * way * step)`. One state multiplies this by the step again, two do not use it at all. The step is taken out there and put into the two.
+- **Right already:** 13 calls that pass the length of this frame's root motion, and those with the step.
+- **Patch:** `src/movespeed.inl`: 35 more stubs, 7 more constants. `tests/test_movespeed.cpp` runs them at 60 to 360 fps. Played on 2026-12-24: the Sliders arrive at the right speed. Boss Sam and the others not played.
