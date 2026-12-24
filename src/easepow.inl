@@ -119,14 +119,28 @@ extern "C" __declspec(naked) void RatePow()
         jmp   dword ptr [g_powAddr]
     }
 }
-// ST0 = share per 60 Hz frame -> share of this frame, for shares that never see the multiplier
+// ST0 = share per 60 Hz frame -> share of this frame, for shares that never see the multiplier. 0, 1 and anything outside stay as they are.
+// Its hooks replace plain loads, so every register must be kept: it must not reach the game's function, which changes EAX, ECX and EDX
+// (0.4.1 crashed there when a camera had a share of exactly 0 or 1, issue 16).
 extern "C" __declspec(naked) void EaseShare()
 {
     __asm {
         cmp   dword ptr [g_camScale], 0x3F800000
         je    same
-        fld   dword ptr [g_camScale]
-        jmp   EasePow
+        push  eax
+        ftst
+        fnstsw ax
+        test  ah, 0x41          // share <= 0
+        jnz   out1
+        fld1
+        fcomp st(1)
+        fnstsw ax
+        test  ah, 0x41          // 1 <= share
+        jnz   out1
+        pop   eax
+        jmp   ShareNow
+    out1:
+        pop   eax
     same:
         ret
     }

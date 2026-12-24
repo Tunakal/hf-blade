@@ -37,6 +37,44 @@ extern "C" __declspec(naked) void GamePow()   // like 0x00FDC1F0 for positive ba
         ret
     }
 }
+// The game's function may change EAX, ECX and EDX like any call (issue 16: ECX = 0x1FF80 afterwards)
+extern "C" __declspec(naked) void GamePowReal()
+{
+    __asm {
+        call  GamePow
+        mov   eax, 0xFFFFC390
+        mov   ecx, 0x1FF80
+        mov   edx, 0xFFFFC3B0
+        ret
+    }
+}
+static uint32_t g_regs[3];
+static void KeepsRegisters(const char* what, void (*hook)(), float k)     // these hooks replace plain loads: the game goes on with its registers
+{
+    F(0x1C) = F(0x20) = F(0x6E0) = k;
+    uint8_t* const o = obj;
+    __asm {
+        pushad
+        fld1
+        fld1
+        fld1
+        mov   edi, o
+        mov   esi, o
+        mov   ecx, o
+        mov   eax, 0x11111111
+        mov   edx, 0x22222222
+        push  k                     // the argument at [ESP+0x14] of the lock-on camera
+        sub   esp, 0x14
+        call  hook
+        add   esp, 0x18
+        mov   g_regs, eax
+        mov   g_regs + 4, ecx
+        mov   g_regs + 8, edx
+        fninit
+        popad
+    }
+    if (g_regs[0] != 0x11111111 || g_regs[1] != uint32_t(uintptr_t(obj)) || g_regs[2] != 0x22222222) { ++bad; printf("FAIL %s changes registers, share %.2f\n", what, k); }
+}
 static double Pow(float k, float e, void (*pow60)() = &EasePow)   // with five values below the input: at most 8 slots may be used
 {
     double r = 0; int intact = 0; float five = 5.0f;
@@ -162,6 +200,16 @@ int main()
         g_camScale = 1; Check("60 fps", 0.3, 0.4, Pow(0.3f, 0.4f, f), pow(0.3, 0.4), 1e-6);   // also F9
         g_camScale = 0.25f; Check("k above 1", 1.5, 0.25, Pow(1.5f, 0.25f, f), pow(1.5, 0.25), 1e-6); Check("step 0", 0.3, 0, Pow(0.3f, 0, f), 1, 1e-6);
     }
+    g_powAddr = reinterpret_cast<uintptr_t>(&GamePowReal);
+    for (float m : { 1.0f, 0.5f, 0.25f }) for (float k : { 0.3f, 0.0f, 1.0f, 1.5f, -0.5f }) {
+        g_camScale = m;
+        KeepsRegisters("followed point, free camera", &FreePointHook, k); KeepsRegisters("followed point, battle camera", &BattlePointHook, k);
+        KeepsRegisters("automatic pitch", &AutoPitchHook, k); KeepsRegisters("lock-on pitch", &LockPitchHook, k);
+        if (k > 0 && k < 1) continue;
+        F(0x1C) = k; F(0x20) = k;
+        float p[2]; Points(&BattlePointHook, p); Check("share outside 0..1", k, m, p[0], k, 0); Check("height outside 0..1", k, m, p[1], k, 0);
+    }
+    g_powAddr = reinterpret_cast<uintptr_t>(&GamePow);
     printf("force of 0.02 at 240 fps: before %.2f, now %.2f\n", pow(0.02, 0.25), Pow(0.02f, 0.25f, &ForcePow));
     for (float k : { 0.08f, 0.2f, 0.3f }) {
         double now = 1, old = 1, sixty = 1;

@@ -1615,6 +1615,9 @@ turns over several frames.
 
 **Left:** the view step in RAY's mash QTE on the tower went away with section 47 (see section 48). The turn limit at `0x00dbe5c9` was not followed. The same wrong formula exists in
 enemy and player code (for example `0x0047d3cc`, `0x00551893`, `0x00b8032e`, `0x00bdb48b`), not patched yet.
+- **Crash in 0.4.1 (issue 16, fixed 2026-12-24):** the hooks for the followed point, the automatic pitch and the lock-on pitch replace plain x87 loads, so the game keeps using its
+  registers. For a share of exactly 0 or 1 (or outside) `EaseShare` went on to the game's pow `0x00fdc1f0`, which changes EAX, ECX and EDX; the next `FLD [ECX+0x20]` read address
+  0x1FFA0. Found by the reporter in a crash dump. `EaseShare` now returns such a share as it is and keeps every register. The other hooks were checked for the same mistake: none.
 
 ## 47. The same wrong formula in enemy and player code (static, 2026-12-23)
 
