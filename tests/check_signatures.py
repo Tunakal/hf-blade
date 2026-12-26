@@ -191,6 +191,9 @@ SITES.update({"FadeAAlpha": (0xEFA037, bytes.fromhex("D98670020000")), "FadeAR":
               "FadeB": (0xEE27AE, bytes.fromhex("D94010D8490C")), "FadeC": (0x9DA625, bytes.fromhex("D88E04050000")),
               "FadeBRgb": (0xEE27D2, bytes.fromhex("D9015FD88EEC000000D919D986F0000000D84904D95904D986F40000005ED84908D9590859C21000"))})
 
+# Blood stains (bloodstains.inl)
+SITES["StainFade"] = (0xF0B0A8, bytes.fromhex("E8C3ECFEFF"))
+
 # GEKKO's charge (rushblock.inl), two copies
 SITES.update({"RushDrain": (0xB65143, bytes.fromhex("298640090000")), "RushDrain2": (0x742F13, bytes.fromhex("298E40090000")),
               "RushTimer": (0xB6516C, bytes.fromhex("8D51FF89964809000085C9")), "RushTimer2": (0x742F58, bytes.fromhex("8D48FF898E4809000085C0"))})

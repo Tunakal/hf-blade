@@ -1829,3 +1829,32 @@ The Sliders still arrived too fast with sections 56 and 57 (played at 200 to 360
 - **`0x00418220` (boss Sam)** returns `max(0.4, 0.0392 * way * step)`. One state multiplies this by the step again, two do not use it at all. The step is taken out there and put into the two.
 - **Right already:** 13 calls that pass the length of this frame's root motion, and those with the step.
 - **Patch:** `src/movespeed.inl`: 35 more stubs, 7 more constants. `tests/test_movespeed.cpp` runs them at 60 to 360 fps. Played on 2026-12-24: the Sliders arrive at the right speed. Boss Sam and the others not played.
+
+## 60. Blood stains that stay on the floor (2026-12-26)
+
+**Measured** at a place where the game itself keeps dripping blood (the fight with Sam in the tunnel, prologue), reading the list of live
+effects from outside, with the mod at 180-250 fps and with F9 at 60 fps:
+- The stains are effect 94 of package 0 (three layers). They live 3.17 s with the mod and 3.20 s with F9 (57 and 34 stains of layer 0), with
+  the same alpha curve. So the mod does not shorten them; about 3 seconds is the game's own time.
+- The effect pool holds 10,000 effects; about 100 were in use.
+
+**Structure**
+- `EspListThread` (vtable `0x016dfcc8`): `+0x0C` pool size, `+0x10` count, `+0x18` first node, `+0x1C` end node; node = effect, previous, next.
+- An effect: `+0x60` package, `+0x68` effect number, `+0x40C` entry, `+0x4C` class, `+0x118` age in 60 Hz frames, `+0x25C` alpha, `+0x398`
+  spawn number (`0x00f42209`).
+- A stain is class 0 without a parent (`+0x50` = 0). Its fade is `0x00ef9d70`, called only from `0x00f0b0a8`: from the start frame on
+  (150, some layers 50) alpha is multiplied by 0.9 per frame, below 0.01 the result 0 deletes the effect. Nothing else ends it.
+- Effects 94, 97, 98, 99, 325 and 327 are all built this way: class 0, turned 90 degrees with a random direction, no speed, no growth.
+  Only 94 was seen in this measurement; 99 in an earlier one. The others are included because of their data.
+
+**Patch** (`src/bloodstains.inl`, `[Debris] KeepBloodStains`, default 100 splashes, 0 = off, at most 300)
+- The call at `0x00f0b0a8` goes to `StainFadeHook`. For the last N x 3 stain layers it returns 1 without fading. A stain that lost its
+  place is older than its start frame, so the game's own fade takes it away over 43 frames.
+- Layer 2 of effect 94 carries flag `0x800000` at `+0x3C`. Seen in game: such layers disappear in groups at full alpha, whatever their age, so something
+  else deletes them (not found). They are left to the game's own fade; kept, they would pop away.
+- The hook runs on the effect worker threads: a ring of 32-bit words without a lock, keyed by address and spawn number.
+- Cost in the test: 0.03 ms per frame for 300 stains. `tests/test_bloodstains.cpp`.
+- A new area or checkpoint rebuilds the effect manager and clears the stains. 
+- Played on 2026-12-26 (R-03 street fight): the stains stay (117 layers alive, the oldest 55 s), at 0.0 height on the street, seen from enemies as well.
+- Frame rate, same view and standing still, 65 stain layers alive, then the limit set to 0 in the running game: 138-144 fps with the stains, 146-150
+  without (about 0.25 ms per frame, close to the noise). Not measured with the full 300 layers in view.

@@ -109,6 +109,8 @@ BEGIN
     CONTROL         "Keep the HUD's proportions", IDC_HUDASPECT, "Button", BTN, 0, 0, 10, 10
     LTEXT           "Screen shake", IDC_L_SHAKE, 0, 0, 10, 10, LBL
     COMBOBOX        IDC_SHAKE, 0, 0, 10, 10, CB_STYLE
+    LTEXT           "Blood stains kept on the ground", IDC_L_BLOOD, 0, 0, 10, 10, LBL
+    COMBOBOX        IDC_BLOOD, 0, 0, 10, 10, CB_STYLE
     CONTROL         "Film grain", IDC_GRAIN, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Ripper Mode red glow", IDC_RIPPERGLOW, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Blade Mode blue glow", IDC_BLADEGLOW, "Button", BTN, 0, 0, 10, 10

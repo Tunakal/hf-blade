@@ -51,6 +51,7 @@ static const int kBladeModeRumble = 60; // [Controller] BladeModeRumble, percent
 static const int kFullscreenVSync = 0;  // [Display] FullscreenVSync: 0 = the limiter paces (as windowed), 1 = vsync at the screen rate
 static const int kKeepLastCuts = 2;     // [Debris] KeepLastCuts, 0 = off, max 16
 static const int kKeepCorpses  = 3;     // [Debris] KeepCorpses, 0 = off, max 8
+static const int kKeepBloodStains = 100; // [Debris] KeepBloodStains, 0 = off, max 300
 static const int kKeepGekko    = 0;     // [Debris] KeepGekko: 1 = keep GEKKO bodies and pieces too
 static const int kLogDebris    = 0;     // [Debris] LogDebris
 static const int kPhotoMode    = 1;     // [PhotoMode] Enabled
