@@ -1873,3 +1873,23 @@ effects from outside, with the mod at 180-250 fps and with F9 at 60 fps:
 - Played on 2026-12-26 (R-03 street fight): the stains stay (117 layers alive, the oldest 55 s), at 0.0 height on the street, seen from enemies as well.
 - Frame rate, same view and standing still, 65 stain layers alive, then the limit set to 0 in the running game: 138-144 fps with the stains, 146-150
   without (about 0.25 ms per frame, close to the noise). Not measured with the full 300 layers in view.
+
+## 61. Skipping the eye on the title screen and the credits (static, 2026-12-28)
+
+Asked for in issue 14. Both are off by default.
+
+**The eye**
+- The Raiden of the title screen is `Pl0110` (vtable `0x01666824`). Its init `0x005f0c90` plays animation `0001`, the eye opening. When that has ended, the update `0x005f09b0` starts the
+  idle `0000` and 1/12 s later sets the flag `[0x01b3920c]`.
+- `cTitleStart` waits for the flag in state 1 (`0x009a7249`), after the title has loaded (`0x00a4d630`). The phase `cPf01` waits for it as well (`0x00d4fb8c`) before it takes a button.
+- The game has a way without the eye, for coming back from another screen: the end of the init calls `0x005f0ba0`, which starts everything in `0000`.
+- **Patch** (`[General] SkipTitleEye`, `src/skips.inl`): the jump over that call at `0x005f1197` is removed, and the test at `0x009a7249` becomes `MOV [0x01b3920c],1`.
+
+**The credits**
+- `cCredit` (`0x00d421b0` creates it, `0x00d37460` runs it, state `+0x68`: 2 = rolling, 3 = done) belongs to phase `cPf09` (after the story) and `Pf32` (phases `F32` and `F34`, the DLC campaigns).
+- State 0 of both phases (`0x00d5f812`, `0x00d65d22`) waits for state 3, or goes on at once when there is no `cCredit`. Then: fade to black in 2 s, 3 s of waiting, the title logo with thunder,
+  in `cPf09` a radio talk (`pf09_001`), any button, the results (`F07`).
+- **Patch** (`[General] SkipCredits`): the two calls that create it (`0x00d5f6c6`, `0x00d65bb6`) become `XOR EAX,EAX`. The cleanup of both phases tests for this (`0x00d50bd0`, `0x00d57030`).
+- Not known: what plays the music of the credits, and whether it goes on under the logo.
+
+**Played** on 2026-12-28: the eye is skipped, starting a chapter works, and coming back to the title as well. The credits are not played yet.

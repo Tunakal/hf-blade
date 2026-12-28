@@ -2765,6 +2765,7 @@ static void InstallCrashGuards()
 #include "uicounters.inl"
 #include "effectfade.inl"
 #include "bloodstains.inl"
+#include "skips.inl"
 #include "rushblock.inl"
 #include "moretimers.inl"
 #include "moresteps.inl"
@@ -2862,6 +2863,7 @@ static void Install()
     InstallButtonIcons(ini);
     InstallPadInput(ini);
     InstallLogoSkip(ini);
+    InstallSkips(ini);
 
     bool ok = Matches("Limiter", VA_LIMITER, kLimiterOrig, sizeof kLimiterOrig);
     ok &= Matches("Clamp", VA_CLAMP_SITE, kClampOrig, sizeof kClampOrig);
