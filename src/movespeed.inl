@@ -1,4 +1,4 @@
-// Moves that were too slow or too fast above 60 fps. RESEARCH sections 52 and 56 to 58.
+// Moves that were too slow or too fast above 60 fps. RESEARCH sections 52 and 56 to 59.
 // Too slow: a way that already belongs to one frame (root motion, new place - old place) is kept as a speed and scaled by time again.
 // Too fast: a speed that is added once per rendered frame. 60 fps, F9 and the game's own 30 fps mode keep the game's values.
 enum MoveFactor : uint8_t { kInv, kInv2, kMult, kKeep70, kKeep88, kKeep92, kKeep96, kMoveFactors };
@@ -148,6 +148,10 @@ static const MoveSite MOVE_SITES[] = {
     { 0x006D0009, 0xD8, 0x86, 0x1C54, kMoveAdd, kKeep70 }, { 0x007B4691, 0xD9, 0x86, 0x0EC8, kMoveAfter, kMult },
     { 0x007B469D, 0xD8, 0x86, 0x1C54, kMoveAdd, kKeep70 }, { 0x007C3EED, 0xD9, 0x86, 0x0EC8, kMoveAfter, kMult },
     { 0x007C3EF9, 0xD8, 0x86, 0x1C54, kMoveAdd, kKeep70 },
+    // RESEARCH 59. GRAD moving along a curve: +928 = the largest change of its place in one frame while it starts, then added every frame.
+    // One slow frame made the whole move too fast. Now it is the change per 60 Hz frame
+    { 0x00510047, 0xD8, 0xA6, 0x092C, kMoveAfter, kInv }, { 0x00510101, 0xD9, 0x86, 0x0928, kMoveAfter, kMult },
+    { 0x00801C37, 0xD8, 0xA6, 0x092C, kMoveAfter, kInv }, { 0x00801CF1, 0xD9, 0x86, 0x0928, kMoveAfter, kMult },
 };
 static const size_t kMoveStub = 20;
 
@@ -207,6 +211,10 @@ static struct MoveConst { uintptr_t constVa; float value; MoveConstKind kind; fl
     { 0x0163CB1C, 0.25f, kPerFrame, 0.25f },   // 31: Slider arriving along a curve
     { 0x0163DFA0, 0.00499999989f, kPerFrame, 0.00499999989f },   // 32: ... its roll back; rolling in has the step
     { 0x0163CF80, 0.49000001f, kFrames, 0.49000001f },   // 33: boss Sam's distance, multiplied by the step in 0x00418220
+    { 0x0163F3E8, -0.150000006f, kPerFrame, -0.150000006f },   // 34: GRAD's height, largest way per frame down (up: 26, 18 and 36)
+    { 0x0163CF10, -0.100000001f, kPerFrame, -0.100000001f },
+    { 0x0163CFA0, 0.119999997f, kPerFrame, 0.119999997f },   // 36
+    { 0x016409FC, -0.119999997f, kPerFrame, -0.119999997f },
 };
 static const struct { uintptr_t va; uint8_t index, op, modrm; } MOVE_CONSTS[] = {
     { 0x00B9A069, 0, 0xD9, 0x05 }, { 0x00BA808F, 0, 0xD9, 0x05 }, { 0x008AD94F, 0, 0xD9, 0x05 },
@@ -254,6 +262,17 @@ static const struct { uintptr_t va; uint8_t index, op, modrm; } MOVE_CONSTS[] = 
     { 0x004E521C, 31, 0xD9, 0x05 }, { 0x006E23C0, 31, 0xD9, 0x05 }, { 0x007E7EC0, 31, 0xD9, 0x05 },
     { 0x004E5323, 32, 0xD8, 0x25 }, { 0x006E24C7, 32, 0xD8, 0x25 }, { 0x007E7FC7, 32, 0xD8, 0x25 },
     { 0x00418258, 33, 0xD8, 0x0D },
+    // RESEARCH 59: GRAD going up and down, the limit of its way per frame (the share of the gap has the step)
+    { 0x004FD359, 26, 0xD9, 0x05 }, { 0x007F1B89, 26, 0xD9, 0x05 },
+    { 0x004FD36A, 34, 0xD9, 0x05 }, { 0x007F1B9A, 34, 0xD9, 0x05 },
+    { 0x004FF3C9, 18, 0xD9, 0x05 }, { 0x00507FA5, 18, 0xD9, 0x05 }, { 0x00508D7C, 18, 0xD9, 0x05 }, { 0x00509634, 18, 0xD9, 0x05 },
+    { 0x0050971B, 18, 0xD9, 0x05 }, { 0x00509856, 18, 0xD9, 0x05 }, { 0x007F3BE9, 18, 0xD9, 0x05 }, { 0x007FB375, 18, 0xD9, 0x05 },
+    { 0x007FC14C, 18, 0xD9, 0x05 }, { 0x007FCA04, 18, 0xD9, 0x05 }, { 0x007FCAEB, 18, 0xD9, 0x05 }, { 0x007FCC26, 18, 0xD9, 0x05 },
+    { 0x004FF3DA, 35, 0xD9, 0x05 }, { 0x00507FB6, 35, 0xD9, 0x05 }, { 0x00508D91, 35, 0xD9, 0x05 }, { 0x00509645, 35, 0xD9, 0x05 },
+    { 0x00509730, 35, 0xD9, 0x05 }, { 0x0050986B, 35, 0xD9, 0x05 }, { 0x007F3BFA, 35, 0xD9, 0x05 }, { 0x007FB386, 35, 0xD9, 0x05 },
+    { 0x007FC161, 35, 0xD9, 0x05 }, { 0x007FCA15, 35, 0xD9, 0x05 }, { 0x007FCB00, 35, 0xD9, 0x05 }, { 0x007FCC3B, 35, 0xD9, 0x05 },
+    { 0x0050A7E0, 36, 0xD9, 0x05 }, { 0x007FDBB0, 36, 0xD9, 0x05 },
+    { 0x0050A7F5, 37, 0xD9, 0x05 }, { 0x007FDBC5, 37, 0xD9, 0x05 },
 };
 // Blade Wolf leaving the ground at the end of a move: CALL D3DX(out = velocity, root motion, matrix)
 static const uintptr_t VA_MOVE_ROTATE = 0x008B2F5B, VA_ROTATE = 0x01436F2C;

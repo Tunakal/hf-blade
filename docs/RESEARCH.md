@@ -1830,6 +1830,21 @@ The Sliders still arrived too fast with sections 56 and 57 (played at 200 to 360
 - **Right already:** 13 calls that pass the length of this frame's root motion, and those with the step.
 - **Patch:** `src/movespeed.inl`: 35 more stubs, 7 more constants. `tests/test_movespeed.cpp` runs them at 60 to 360 fps. Played on 2026-12-24: the Sliders arrive at the right speed. Boss Sam and the others not played.
 
+## 59. GRAD: one slow frame, and height (static, 2026-12-25)
+
+Issue 4 reports two GRADs that are too fast (0.4.2 at 240 fps). Both are `Em0080` and were right again with section 58, measured on 2026-12-25 against the original 60 fps: from sight to the
+smashed car in R-03 0.75 s and 0.77 s (0.16 s in the 0.4.2 clip, `0x004802b0`); along the rail at the end of R-02 2.8 units a second in both (`0x00491ba0`). Its fast retreat is the game's own:
+18.6 units in 0.55 s at 60 fps. The faults below are in the other GRAD, `Em0190`. They were found by reading its code; nobody reported them.
+- **A move along a curve takes its speed from one frame** (`0x0050fdc0`, copy `0x008019b0`): while it starts, `+0x928` keeps the largest change of its place on the curve in one frame
+  (`0x00510047`); afterwards that is added every frame (`0x00510101`). At an even frame rate this is right, but one slow frame near the end of the start sets the speed of the whole move.
+  Worked out from the code: 1.5 s at 60 fps and at an even 240 fps, 0.52 s after one frame of 12.5 ms.
+  Now the change is kept per 60 Hz frame and multiplied by the step.
+- **Height:** GRAD goes to its height by a share of the gap that has the step, but the limits of that way do not: 0.15 per frame for hovering (`0x004fd330`), 0.1 or 0.12 in six other states, all with
+  copies. Far from its height it went up and down 4 times as fast at 240 fps.
+- **Patch:** `src/movespeed.inl`: 4 more stubs, 32 more constants. `tests/test_movespeed.cpp` runs both at 60 to 360 fps, the curve also with a slow frame.
+- **Played** on 2026-12-28 in R-03 (phase `0x330`, about 180 to 260 fps), 65 s of the fight recorded: no fault seen. Beside the recording at 60 fps the entrance runs at 23.4 to 23.8 and
+  23.3 to 23.9 units a second, the leap (action `0x14`) reaches 47 and 50 sideways and 25.4 and 25.4 upwards. The move along a curve of the first point did not occur in the recording.
+
 ## 60. Blood stains that stay on the floor (2026-12-26)
 
 **Measured** at a place where the game itself keeps dripping blood (the fight with Sam in the tunnel, prologue), reading the list of live

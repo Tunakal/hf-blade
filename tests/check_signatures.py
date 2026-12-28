@@ -293,7 +293,7 @@ def _move_hooks():   # MOVE_HOOKS (section 57) and the values of the constants
     return hooks, [(int(v, 16), float(x)) for v, x in re.findall(r"\{ 0x(01[0-9A-F]{6}), ([-0-9.e]+)f, k", t)] + [(0x16456A4, 90000.0)]
 MOVE_HOOKS, MOVE_VALUES = _move_hooks()
 assert len(MOVE_HOOKS) == 14 and all(len(b) >= 6 for _, b, _ in MOVE_HOOKS)
-assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (197, 114)
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (201, 146)
 SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
 SITES.update({"MoveSink%X" % v: (v, bytes.fromhex("DDD9D9EED91424")) for v in (0x4DB8DE, 0x6D6EDE, 0x7DDCDE)})
 SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))
