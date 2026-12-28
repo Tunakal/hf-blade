@@ -68,4 +68,6 @@
 #define IDC_GRAIN      1088   // [Display] FilmGrain
 #define IDC_RIPPERGLOW 1089   // [Display] RipperGlow
 #define IDC_BLADEGLOW  1090   // [Display] BladeModeGlow
+#define IDC_L_BLOOD    1091
+#define IDC_BLOOD      1092   // [Debris] KeepBloodStains
 #define IDC_LANGBTN    1080   // top bar: globe + language code, opens the language menu

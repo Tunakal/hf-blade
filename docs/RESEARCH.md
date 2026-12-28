@@ -1829,3 +1829,47 @@ The Sliders still arrived too fast with sections 56 and 57 (played at 200 to 360
 - **`0x00418220` (boss Sam)** returns `max(0.4, 0.0392 * way * step)`. One state multiplies this by the step again, two do not use it at all. The step is taken out there and put into the two.
 - **Right already:** 13 calls that pass the length of this frame's root motion, and those with the step.
 - **Patch:** `src/movespeed.inl`: 35 more stubs, 7 more constants. `tests/test_movespeed.cpp` runs them at 60 to 360 fps. Played on 2026-12-24: the Sliders arrive at the right speed. Boss Sam and the others not played.
+
+## 59. GRAD: one slow frame, and height (static, 2026-12-25)
+
+Issue 4 reports two GRADs that are too fast (0.4.2 at 240 fps). Both are `Em0080` and were right again with section 58, measured on 2026-12-25 against the original 60 fps: from sight to the
+smashed car in R-03 0.75 s and 0.77 s (0.16 s in the 0.4.2 clip, `0x004802b0`); along the rail at the end of R-02 2.8 units a second in both (`0x00491ba0`). Its fast retreat is the game's own:
+18.6 units in 0.55 s at 60 fps. The faults below are in the other GRAD, `Em0190`. They were found by reading its code; nobody reported them.
+- **A move along a curve takes its speed from one frame** (`0x0050fdc0`, copy `0x008019b0`): while it starts, `+0x928` keeps the largest change of its place on the curve in one frame
+  (`0x00510047`); afterwards that is added every frame (`0x00510101`). At an even frame rate this is right, but one slow frame near the end of the start sets the speed of the whole move.
+  Worked out from the code: 1.5 s at 60 fps and at an even 240 fps, 0.52 s after one frame of 12.5 ms.
+  Now the change is kept per 60 Hz frame and multiplied by the step.
+- **Height:** GRAD goes to its height by a share of the gap that has the step, but the limits of that way do not: 0.15 per frame for hovering (`0x004fd330`), 0.1 or 0.12 in six other states, all with
+  copies. Far from its height it went up and down 4 times as fast at 240 fps.
+- **Patch:** `src/movespeed.inl`: 4 more stubs, 32 more constants. `tests/test_movespeed.cpp` runs both at 60 to 360 fps, the curve also with a slow frame.
+- **Played** on 2026-12-28 in R-03 (phase `0x330`, about 180 to 260 fps), 65 s of the fight recorded: no fault seen. Beside the recording at 60 fps the entrance runs at 23.4 to 23.8 and
+  23.3 to 23.9 units a second, the leap (action `0x14`) reaches 47 and 50 sideways and 25.4 and 25.4 upwards. The move along a curve of the first point did not occur in the recording.
+
+## 60. Blood stains that stay on the floor (2026-12-26)
+
+**Measured** at a place where the game itself keeps dripping blood (the fight with Sam in the tunnel, prologue), reading the list of live
+effects from outside, with the mod at 180-250 fps and with F9 at 60 fps:
+- The stains are effect 94 of package 0 (three layers). They live 3.17 s with the mod and 3.20 s with F9 (57 and 34 stains of layer 0), with
+  the same alpha curve. So the mod does not shorten them; about 3 seconds is the game's own time.
+- The effect pool holds 10,000 effects; about 100 were in use.
+
+**Structure**
+- `EspListThread` (vtable `0x016dfcc8`): `+0x0C` pool size, `+0x10` count, `+0x18` first node, `+0x1C` end node; node = effect, previous, next.
+- An effect: `+0x60` package, `+0x68` effect number, `+0x40C` entry, `+0x4C` class, `+0x118` age in 60 Hz frames, `+0x25C` alpha, `+0x398`
+  spawn number (`0x00f42209`).
+- A stain is class 0 without a parent (`+0x50` = 0). Its fade is `0x00ef9d70`, called only from `0x00f0b0a8`: from the start frame on
+  (150, some layers 50) alpha is multiplied by 0.9 per frame, below 0.01 the result 0 deletes the effect. Nothing else ends it.
+- Effects 94, 97, 98, 99, 325 and 327 are all built this way: class 0, turned 90 degrees with a random direction, no speed, no growth.
+  Only 94 was seen in this measurement; 99 in an earlier one. The others are included because of their data.
+
+**Patch** (`src/bloodstains.inl`, `[Debris] KeepBloodStains`, default 100 splashes, 0 = off, at most 300)
+- The call at `0x00f0b0a8` goes to `StainFadeHook`. For the last N x 3 stain layers it returns 1 without fading. A stain that lost its
+  place is older than its start frame, so the game's own fade takes it away over 43 frames.
+- Layer 2 of effect 94 carries flag `0x800000` at `+0x3C`. Seen in game: such layers disappear in groups at full alpha, whatever their age, so something
+  else deletes them (not found). They are left to the game's own fade; kept, they would pop away.
+- The hook runs on the effect worker threads: a ring of 32-bit words without a lock, keyed by address and spawn number.
+- Cost in the test: 0.03 ms per frame for 300 stains. `tests/test_bloodstains.cpp`.
+- A new area or checkpoint rebuilds the effect manager and clears the stains. 
+- Played on 2026-12-26 (R-03 street fight): the stains stay (117 layers alive, the oldest 55 s), at 0.0 height on the street, seen from enemies as well.
+- Frame rate, same view and standing still, 65 stain layers alive, then the limit set to 0 in the running game: 138-144 fps with the stains, 146-150
+  without (about 0.25 ms per frame, close to the noise). Not measured with the full 300 layers in view.

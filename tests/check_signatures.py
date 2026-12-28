@@ -191,6 +191,9 @@ SITES.update({"FadeAAlpha": (0xEFA037, bytes.fromhex("D98670020000")), "FadeAR":
               "FadeB": (0xEE27AE, bytes.fromhex("D94010D8490C")), "FadeC": (0x9DA625, bytes.fromhex("D88E04050000")),
               "FadeBRgb": (0xEE27D2, bytes.fromhex("D9015FD88EEC000000D919D986F0000000D84904D95904D986F40000005ED84908D9590859C21000"))})
 
+# Blood stains (bloodstains.inl)
+SITES["StainFade"] = (0xF0B0A8, bytes.fromhex("E8C3ECFEFF"))
+
 # GEKKO's charge (rushblock.inl), two copies
 SITES.update({"RushDrain": (0xB65143, bytes.fromhex("298640090000")), "RushDrain2": (0x742F13, bytes.fromhex("298E40090000")),
               "RushTimer": (0xB6516C, bytes.fromhex("8D51FF89964809000085C9")), "RushTimer2": (0x742F58, bytes.fromhex("8D48FF898E4809000085C0"))})
@@ -290,7 +293,7 @@ def _move_hooks():   # MOVE_HOOKS (section 57) and the values of the constants
     return hooks, [(int(v, 16), float(x)) for v, x in re.findall(r"\{ 0x(01[0-9A-F]{6}), ([-0-9.e]+)f, k", t)] + [(0x16456A4, 90000.0)]
 MOVE_HOOKS, MOVE_VALUES = _move_hooks()
 assert len(MOVE_HOOKS) == 14 and all(len(b) >= 6 for _, b, _ in MOVE_HOOKS)
-assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (197, 114)
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (201, 146)
 SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
 SITES.update({"MoveSink%X" % v: (v, bytes.fromhex("DDD9D9EED91424")) for v in (0x4DB8DE, 0x6D6EDE, 0x7DDCDE)})
 SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))

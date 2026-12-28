@@ -45,6 +45,7 @@ informal or formal "you" the way game menus in your language usually do, consist
 | card.* | headings of the cards on each page (small bold capitals) | 30 |
 | card.cheats_note | follows "CHEATS ·" in the same heading | 45 |
 | label.* | label left of a drop-down list | 34 |
+| label.blood | label left of a list whose items are "Off", 50, 100, 200, 300 (how many blood splashes stay on the ground) | 34 |
 | label.pieces, label.bodies | label left of a list whose items are "Off", 1, 2, 3, ... 16 (how many of the most recent cuts / kills keep their pieces / bodies) | 34 |
 | label.qte_ease | label left of a slider showing a percentage | 24 |
 | toggle.* | text left of an on/off switch, one line | 60 |

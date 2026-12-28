@@ -174,7 +174,7 @@ int main()
             else if (load) { plain = v; want = v * k; }
             else if (reg == 1) { plain = double(a) * v; want = plain * k; }
             else if (reg == 6) { plain = double(a) / v; want = plain * k; }
-            else if (reg == 4) { plain = double(a) - v; want = a - double(v) * k; }
+            else if (reg == 4) { plain = double(a) - v; want = s.how == kMoveSub ? a - double(v) * k : (double(a) - v) * k; }
             else { plain = double(a) + v; want = s.how == kMoveAdd ? a + double(v) * k : a * double(k) + v; }
             Check("value", unsigned(s.va), top, want, 2e-6 * (1 + fabs(want)));
             if (m == 1.0f) Check("60 fps", unsigned(s.va), top, float(plain), 1e-7);
@@ -267,6 +267,29 @@ int main()
         // boss Sam: max(0.4, 0.08 * way * 0.49 * step), then * mult per frame
         for (double d : { 5.0, 20.0 }) Check("sam's distance", 0, fmax(0.4, 0.08 * d * g_moveConst[33].now * m) * g_moveFactor[kMult] * frames, fmax(0.4, 0.08 * d * 0.49) * 60, 1e-3);
     }
+    // RESEARCH 59: GRAD. Height: a share of the gap with the step, at most so much per frame
+    for (float m : { 1.0f, 0.5f, 0.25f, 1 / 6.0f }) {
+        g_camScale = m; UpdateMoveSpeed();
+        struct { int up, down; double limit; } limits[] = { { 26, 34, 0.15 }, { 18, 35, 0.1 }, { 36, 37, 0.12 } };
+        for (const auto& l : limits) for (double dir : { 1.0, -1.0 }) {
+            auto rise = [&](float mm, double up, double down) {
+                double y = 0; for (int i = 0, c = int(60 / mm + 0.5f); i < c; ++i) { double w = (dir * 20 - y) * 0.07 * mm; y += w > up ? up : w < down ? down : w; } return y; };
+            const double want = dir * l.limit * 60;
+            Check("grad height", 0, rise(m, g_moveConst[l.up].now, g_moveConst[l.down].now), want, 1e-3);
+            if (m < 0.6f && fabs(rise(m, l.limit, -l.limit)) < fabs(want) * 1.5) { ++bad; printf("FAIL grad height: the unpatched way should be too long\n"); }
+        }
+    }
+    // ... along a curve: starts for 50 frames, the largest change in a frame goes on until 0.82. One slow frame must not matter
+    auto curve = [](float m, float slow, bool patched) {
+        double t = 0, prev = 0, top = 0, time = 0; int i = 0;
+        auto step = [&] { const float s = i++ == int(45 / m) ? slow : m; g_camScale = s; UpdateMoveSpeed(); time += s / 60; return s; };
+        while (t < 50) { t += step(); const double s = fmin(1, t * 0.02 * t * 0.02), d = (0.18 * s - prev) * (patched ? g_moveFactor[kInv] : 1); prev = 0.18 * s; top = fmax(top, d); }
+        for (double p = 0.18; p < 0.82; ) { step(); p += top * (patched ? g_moveFactor[kMult] : 1); }
+        return time;
+    };
+    const double curveTime = curve(1, 1, false);
+    for (float m : { 1.0f, 0.5f, 0.25f, 1 / 6.0f }) for (float slow : { m, 0.75f, 1.0f }) Check("grad curve, seconds", 0, curve(m, slow, true), curveTime, 0.05);
+    if (curve(0.25f, 0.75f, false) > curveTime * 0.7) { ++bad; printf("FAIL grad curve: one slow frame should make the unpatched move too short\n"); }
     // RESEARCH 57
     for (float m : { 1.0f, 0.5f, 0.25f, 1 / 6.0f }) {
         g_camScale = m; UpdateMoveSpeed();

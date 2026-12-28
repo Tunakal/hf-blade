@@ -241,6 +241,7 @@ static const Tip kTips[] = {
     { IDC_VERTPLUS, 0, L_DESC_VERTPLUS },
     { IDC_HUDASPECT, 0, L_DESC_HUDASPECT },
     { IDC_SHAKE, IDC_L_SHAKE, L_DESC_SHAKE },
+    { IDC_BLOOD, IDC_L_BLOOD, L_DESC_BLOOD },
     { IDC_GRAIN, 0, L_DESC_GRAIN },
     { IDC_RIPPERGLOW, 0, L_DESC_RIPPERGLOW },
     { IDC_BLADEGLOW, 0, L_DESC_BLADEGLOW },
@@ -431,6 +432,9 @@ static void BuildLayout(HWND dlg)
     RowToggle(dlg, dc, IDC_RIPPERGLOW);
     RowToggle(dlg, dc, IDC_BLADEGLOW);
     RowCombo(dlg, dc, IDC_L_SHAKE, IDC_SHAKE, S(220), 0);
+    EndCard();
+    BeginCard(PG_EFFECTS, T(L_CARD_BLOOD));
+    RowCombo(dlg, dc, IDC_L_BLOOD, IDC_BLOOD, S(220), 0);
     EndCard();
 
     // DualSense.
@@ -981,7 +985,7 @@ static void DrawButton(const DRAWITEMSTRUCT* di)
 
 // Every combo box. Each one must be subclassed with ComboProc: DrawComboItem asks for a repaint of the closed
 // field, so a combo that Windows paints itself would repaint forever and starve the controls after it.
-static const int kComboIds[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE, IDC_HAPSTR };
+static const int kComboIds[] = { IDC_FPS, IDC_MENUFPS, IDC_KEEPCUTS, IDC_KEEPBODIES, IDC_INTRO, IDC_THEME, IDC_LANG, IDC_RES, IDC_SSFACTOR, IDC_SHAKE, IDC_BLOOD, IDC_HAPSTR };
 
 // Combo box: the closed field is painted by ComboProc; list items are drawn here.
 static void DrawComboItem(const DRAWITEMSTRUCT* di)
@@ -1614,6 +1618,7 @@ static void WriteDefaults()
     WriteInt(L"Controller", L"BladeModeRumble", cfg::kBladeModeRumble);
     WriteInt(L"Debris", L"KeepLastCuts", cfg::kKeepLastCuts);
     WriteInt(L"Debris", L"KeepCorpses", cfg::kKeepCorpses);
+    WriteInt(L"Debris", L"KeepBloodStains", cfg::kKeepBloodStains);
     WriteInt(L"Debris", L"LogDebris", cfg::kLogDebris);
     WriteInt(L"Launcher", L"Intro", cfg::kIntro);
     WriteInt(L"Launcher", L"Sound", cfg::kSound);   // no Theme: the first start asks for one
@@ -1724,6 +1729,11 @@ static void FillCombos(HWND dlg, bool keep)
     AddItem(bodies, T(L_OPT_OFF), 0);
     for (int n = 1; n <= 8; ++n) { swprintf_s(buf, L"%d", n); AddItem(bodies, buf, n); }
     SelectValue(bodies, bodiesV);
+    HWND blood = GetDlgItem(dlg, IDC_BLOOD);
+    const int bloodV = reset(blood, ReadInt(L"Debris", L"KeepBloodStains", cfg::kKeepBloodStains));
+    AddItem(blood, T(L_OPT_OFF), 0);
+    for (int n : { 50, 100, 200, 300 }) { swprintf_s(buf, L"%d", n); AddItem(blood, buf, n); }
+    SelectValue(blood, bloodV);
     HWND shake = GetDlgItem(dlg, IDC_SHAKE);
     const int shakeV = reset(shake, ReadInt(L"Display", L"ScreenShake", cfg::kScreenShake));
     AddItem(shake, T(L_OPT_SHAKE_FULL), 100);
@@ -1870,6 +1880,7 @@ static bool Save(HWND dlg)
     WriteInt(L"PhotoMode", L"Enabled", GetToggle(dlg, IDC_PHOTO));
     WriteInt(L"Debris", L"KeepLastCuts", SelectedValue(GetDlgItem(dlg, IDC_KEEPCUTS)));
     WriteInt(L"Debris", L"KeepCorpses", SelectedValue(GetDlgItem(dlg, IDC_KEEPBODIES)));
+    WriteInt(L"Debris", L"KeepBloodStains", SelectedValue(GetDlgItem(dlg, IDC_BLOOD)));
     WriteInt(L"Launcher", L"Intro", SelectedValue(GetDlgItem(dlg, IDC_INTRO)));
     WriteInt(L"Launcher", L"Theme", SelectedValue(GetDlgItem(dlg, IDC_THEME)));
     if (!WritePrivateProfileStringW(L"Launcher", L"Language", g_langAuto ? L"auto" : kLangs[g_lang].code, g_ini)) g_writeFailed = true;
@@ -2154,7 +2165,7 @@ static void ApplyControlTexts(HWND dlg)
     static const struct { int id, str; } kCtl[] = {
         { IDC_L_FPS, L_LABEL_FPS }, { IDC_L_MENU, L_LABEL_MENU_FPS }, { IDC_L_EASE, L_LABEL_QTE_EASE },
         { IDC_L_PIECES, L_LABEL_PIECES }, { IDC_L_BODIES, L_LABEL_BODIES }, { IDC_L_RES, L_LABEL_RES },
-        { IDC_L_SSFACTOR, L_LABEL_SSFACTOR }, { IDC_L_SHAKE, L_LABEL_SHAKE }, { IDC_L_THEME, L_LABEL_THEME },
+        { IDC_L_SSFACTOR, L_LABEL_SSFACTOR }, { IDC_L_SHAKE, L_LABEL_SHAKE }, { IDC_L_BLOOD, L_LABEL_BLOOD }, { IDC_L_THEME, L_LABEL_THEME },
         { IDC_L_INTRO, L_LABEL_INTRO }, { IDC_L_LANG, L_LABEL_LANGUAGE },
         { IDC_HFR, L_TOGGLE_HFR }, { IDC_VSYNC, L_TOGGLE_VSYNC }, { IDC_QTE, L_TOGGLE_QTE }, { IDC_BLADE, L_TOGGLE_BLADE }, { IDC_SKIPLOGOS, L_TOGGLE_SKIPLOGOS },
         { IDC_VERTPLUS, L_TOGGLE_VERTPLUS }, { IDC_SUPERSAMPLE, L_TOGGLE_SUPERSAMPLE }, { IDC_HUDASPECT, L_TOGGLE_HUDASPECT },
@@ -2612,7 +2623,7 @@ static void RunLangCheck(HWND dlg)
                                     IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
     static const struct { int label, combo; } kPairs[] = {
         { IDC_L_FPS, IDC_FPS }, { IDC_L_MENU, IDC_MENUFPS }, { IDC_L_PIECES, IDC_KEEPCUTS }, { IDC_L_BODIES, IDC_KEEPBODIES },
-        { IDC_L_RES, IDC_RES }, { IDC_L_SSFACTOR, IDC_SSFACTOR }, { IDC_L_SHAKE, IDC_SHAKE }, { IDC_L_THEME, IDC_THEME },
+        { IDC_L_RES, IDC_RES }, { IDC_L_SSFACTOR, IDC_SSFACTOR }, { IDC_L_SHAKE, IDC_SHAKE }, { IDC_L_BLOOD, IDC_BLOOD }, { IDC_L_THEME, IDC_THEME },
         { IDC_L_LANG, IDC_LANG }, { IDC_L_INTRO, IDC_INTRO }, { IDC_L_EASE, IDC_EASE }, { IDC_L_HAPSTR, IDC_HAPSTR } };
     std::wstring out;
     const int keepLang = g_lang;
@@ -2764,7 +2775,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                               IDC_PHOTO, IDC_WEAPONSW, IDC_SOUND, IDC_LOGREFRESH, IDC_LOGFOLDER };
         for (int id : owner) SetWindowSubclass(GetDlgItem(dlg, id), HoverProc, 1, 0);
         for (int i = 0; i < PG_COUNT; ++i) SetWindowSubclass(GetDlgItem(dlg, IDC_NAV0 + i), HoverProc, 1, 0);
-        const int statics[] = { IDC_L_FPS, IDC_L_MENU, IDC_L_EASE, IDC_L_PIECES, IDC_L_BODIES, IDC_L_INTRO, IDC_L_THEME, IDC_L_LANG, IDC_L_RES, IDC_L_SSFACTOR, IDC_L_SHAKE, IDC_L_HAPSTR, IDC_DSINFO, IDC_RESINFO, IDC_RESNOTE,
+        const int statics[] = { IDC_L_FPS, IDC_L_MENU, IDC_L_EASE, IDC_L_PIECES, IDC_L_BODIES, IDC_L_INTRO, IDC_L_THEME, IDC_L_LANG, IDC_L_RES, IDC_L_SSFACTOR, IDC_L_SHAKE, IDC_L_BLOOD, IDC_L_HAPSTR, IDC_DSINFO, IDC_RESINFO, IDC_RESNOTE,
                                 IDC_PHOTOPAD, IDC_PHOTOPAD2, IDC_PHOTOKB, IDC_PHOTOKB2, IDC_HINT, IDC_WARN };
         for (int id : statics) SendDlgItemMessageW(dlg, id, WM_SETFONT, (WPARAM)g_uiFont, FALSE);
         SendDlgItemMessageW(dlg, IDC_EASEVAL, WM_SETFONT, (WPARAM)g_btnFont, FALSE);

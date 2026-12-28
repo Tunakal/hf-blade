@@ -2764,6 +2764,7 @@ static void InstallCrashGuards()
 #include "intcounters.inl"
 #include "uicounters.inl"
 #include "effectfade.inl"
+#include "bloodstains.inl"
 #include "rushblock.inl"
 #include "moretimers.inl"
 #include "moresteps.inl"
@@ -2953,6 +2954,7 @@ static void Install()
     InstallBlade(ini);
     InstallEffects(ini);
     InstallEffectFade(ini);
+    InstallBloodStains(ini);
     InstallTitleFps(ini);
 }
 
