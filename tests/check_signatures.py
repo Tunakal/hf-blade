@@ -191,6 +191,11 @@ SITES.update({"FadeAAlpha": (0xEFA037, bytes.fromhex("D98670020000")), "FadeAR":
               "FadeB": (0xEE27AE, bytes.fromhex("D94010D8490C")), "FadeC": (0x9DA625, bytes.fromhex("D88E04050000")),
               "FadeBRgb": (0xEE27D2, bytes.fromhex("D9015FD88EEC000000D919D986F0000000D84904D95904D986F40000005ED84908D9590859C21000"))})
 
+# Title eye and credits (skips.inl)
+SITES.update({"EyeStart": (0x5F1197, bytes.fromhex("74078BCFE800FAFFFF5F5EB801000000")), "EyeWait2": (0x9A724F, bytes.fromhex("000F843D020000")),
+              "EyeTest": (0x5F1190, bytes.fromhex("803D")), "CreditsStory": (0xD5F6C6, bytes.fromhex("E8E52AFEFF8D8C249000000089871C010000")),
+              "CreditsDlc": (0xD65BB6, bytes.fromhex("E8F5C5FDFF8D8C249000000089871C010000")), "EyeWait": (0x9A7249, bytes.fromhex("833D"))})
+
 # Blood stains (bloodstains.inl)
 SITES["StainFade"] = (0xF0B0A8, bytes.fromhex("E8C3ECFEFF"))
 
@@ -396,6 +401,8 @@ try:
         got = read(pi.hProcess, va + delta, 6)
         want = bytes([0xD8, modrm]) + struct.pack("<I", (operand0 + delta) & 0xFFFFFFFF)
         print("%-8s %s %s" % (name, got.hex(" ").upper(), "OK" if got == want else "MISMATCH")); ok &= got == want
+    flag = struct.unpack("<I", read(pi.hProcess, 0x9A724B + delta, 4))[0] == 0x1B3920C + delta   # skips.inl: the flag of the title eye
+    print("EyeFlag", "OK" if flag else "MISMATCH"); ok &= flag
     bad = sum(read(pi.hProcess, va + delta, 6) != bytes([op, m]) + struct.pack("<I", (k + delta) & 0xFFFFFFFF) for va, op, m, k in MOVE_CONSTS)
     print("Constants of movespeed.inl and turnspeed.inl: %d sites, %d wrong %s" % (len(MOVE_CONSTS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     bad = 0

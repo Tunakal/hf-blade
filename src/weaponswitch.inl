@@ -17,7 +17,8 @@ static const uintptr_t VA_WS_DIRTY      = 0x01DC074C;   // set by the menu after
 static const uintptr_t VA_WS_TABLE      = 0x016566A4;   // 3 x {item id, menu value}
 static const uintptr_t VA_WS_OWNED      = 0x009C4900;   // owned(item id), ret 4, ecx unused
 static const uintptr_t VA_WS_DETACH     = 0x00B7D0E0;   // player->(), before a request
-static const uintptr_t VA_WS_REQUEST    = 0x00B7F5E0;   // player->(kind)
+static const uintptr_t VA_WS_REQUEST    = 0x00B7F5E0;   // player->(kind): only sets the kind the attacks go by (PlayerManager +0xE4), loads nothing.
+                                                        // 0 = no boss weapon: the heavy attack is done with the sword
 static const uintptr_t VA_WS_BUSY       = 0x00B7D0C0;   // player->(): the boss weapon object at [player+0xFF8], or 0. Not a busy check:
                                                         // after VA_WS_DETACH it is 0 at once (RESEARCH 19, 2026-12-15)
 // SetAction(action, step, a, b) for any game object: keeps the previous action at +0x628..+0x634, writes +0x618..+0x624.
@@ -56,6 +57,8 @@ static struct {
     int   quietMs = 300;
     int   settleMs = 750;
     ULONGLONG pendingSince = 0;
+    bool  late = false;         // the load took longer than the stop: the world runs, Raiden has no boss weapon for now
+    bool  lateLogged = false;
     int   fromKind = 0, toKind = 0;
     // Diagnostics ([WeaponSwitch] Debug=1, Freeze=1), see RESEARCH 19 (2026-12-15)
     bool  debug = false, freeze = false, frozen = false;
@@ -160,6 +163,7 @@ static void WsRequestNext()
     *At<uint32_t>(VA_WS_DIRTY) = 1;
     g_ws.pending = true;
     g_ws.pendingSince = GetTickCount64();
+    g_ws.late = g_ws.lateLogged = false;
     g_ws.fromKind = cur;
     g_ws.toKind = next;
     g_ws.requestFrame = g_frameNo;
@@ -169,51 +173,63 @@ static void WsRequestNext()
     WsFreeze(true);
 }
 
-static void WsFinish()
+// Standing still, Raiden may still play the old weapon's idle; with its data gone he sank into the floor until he moved.
+// Starting the idle again picks the motion of the weapon he has now, as moving does.
+static void WsRestartIdle(void* pl)
+{
+    if (!g_ws.idleReset) return;
+    uint8_t* p = static_cast<uint8_t*>(pl);
+    const int action = *reinterpret_cast<const int*>(p + 0x618), step = *reinterpret_cast<const int*>(p + 0x61C);
+    if (action != 0) return;
+    reinterpret_cast<WsSetActionFn>(VA_WS_SET_ACTION + g_delta)(pl, nullptr, 0, 0, 0, 0);
+    if (g_ws.debug) Log("ws idle restarted (step was %d).", step);
+}
+
+static void WsSetKind(void* pl, int kind) { reinterpret_cast<WsArgFn>(VA_WS_REQUEST + g_delta)(pl, nullptr, kind); }
+
+// settled: normal play and no attack for SettleMs. The old weapon is already gone, so the switch is never dropped: until the new one is there Raiden is told he
+// has none, and it is attached whenever its load ends. (Dropping it, or leaving the new kind set, made the next heavy attack read
+// [player+0xff8] = null and crash: 2026-12-16 and 2026-12-28.)
+static void WsFinish(bool settled)
 {
     void* pl = WsPlayer();
-    if (!pl) { g_ws.pending = false; WsFreeze(false); return; }
+    if (!pl) { WsFreeze(false); return; }        // between two scenes: go on with the next player object
     if (g_ws.frozen) *At<uint32_t>(VA_WORLD_FLAGS) |= 0x80000000u;   // a scene change may rewrite the flags
     if (g_ws.debug) {   // every change of the slot while it loads
         static uint32_t lastLoad = 0xFFFFFFFF; static int lastEq = -1;
         const uint32_t load = *At<uint32_t>(VA_WS_LOADING); const int eq = *At<int>(VA_WS_EQUIPPED);
         if (load != lastLoad || eq != lastEq) { lastLoad = load; lastEq = eq; WsTrace("loading"); }
     }
-    // The old weapon is already detached, so dropping the switch would leave Raiden with no boss-weapon object and the next
-    // boss-weapon attack would read [player+0xff8] as null and crash (2026-12-16). After 3 s stopped, let the world run and keep
-    // waiting to attach; only give up after 20 s more.
-    if (g_ws.frozen && GetTickCount64() - g_ws.pendingSince > 3000u) {
-        Log("Weapon switch: weapon %d still loading after 3 s; the world runs again while it finishes.", g_ws.toKind);
+    const ULONGLONG waited = GetTickCount64() - g_ws.pendingSince;
+    if (!g_ws.late && waited > 3000u) {
+        Log("Weapon switch: weapon %d still loading after 3 s; the world runs again while it finishes, heavy attacks use the sword.", g_ws.toKind);
+        g_ws.late = true;
+        WsSetKind(pl, 0);
+        WsRestartIdle(pl);
         WsTrace("unfrozen while loading");
         WsFreeze(false);
-        g_ws.pendingSince = GetTickCount64();
     }
-    if (!g_ws.frozen && GetTickCount64() - g_ws.pendingSince > 20000u) {
-        Log("Weapon switch: weapon %d did not finish loading; giving up.", g_ws.toKind);
-        WsTrace("gave up");
-        g_ws.pending = false;
-        return;
+    if (g_ws.late && !g_ws.lateLogged && waited > 23000u) {
+        g_ws.lateLogged = true;
+        Log("Weapon switch: weapon %d is still loading after 23 s; it is attached when it is ready.", g_ws.toKind);
     }
     if (*At<uint32_t>(VA_WS_LOADING) != 0) return;
-    if (int(*At<uint32_t>(VA_WS_REQUESTED) & 0x7FFFFFFFu) != *At<int>(VA_WS_EQUIPPED)) return;
-    if (reinterpret_cast<WsBusyFn>(VA_WS_BUSY + g_delta)(pl, nullptr) != 0) return;
-    void** vt = *reinterpret_cast<void***>(pl);
-    reinterpret_cast<WsVoidFn>(vt[VA_WS_ATTACH_VT / 4])(pl, nullptr);
+    const int kind = *At<int>(VA_WS_EQUIPPED);
+    if (int(*At<uint32_t>(VA_WS_REQUESTED) & 0x7FFFFFFFu) != kind) return;
+    if (g_ws.late && !settled) return;                               // not in the middle of an attack with the sword
+    const bool there = reinterpret_cast<WsBusyFn>(VA_WS_BUSY + g_delta)(pl, nullptr) != 0;   // the game attached it itself (a new scene)
+    if (g_ws.late || there) WsSetKind(pl, kind > 0 ? kind : 0);
+    if (!there && kind > 0) {
+        void** vt = *reinterpret_cast<void***>(pl);
+        reinterpret_cast<WsVoidFn>(vt[VA_WS_ATTACH_VT / 4])(pl, nullptr);
+    }
     g_ws.pending = false;
     g_ws.attachFrame = g_frameNo;
     g_ws.watchFrames = 600;
-    Log("Weapon switch: weapon %d attached.", g_ws.toKind);
+    if (g_ws.late) Log("Weapon switch: weapon %d %s after %.1f s.", kind, there ? "was already there" : "attached", waited / 1000.0);
+    else Log("Weapon switch: weapon %d attached.", g_ws.toKind);
     WsTrace("attached");
-    // Standing still, Raiden may still play the old weapon's idle; with its data gone he sank into the floor until he moved.
-    // Starting the idle again picks the new weapon's motion, as moving does.
-    if (g_ws.idleReset) {
-        uint8_t* p = static_cast<uint8_t*>(pl);
-        const int action = *reinterpret_cast<const int*>(p + 0x618), step = *reinterpret_cast<const int*>(p + 0x61C);
-        if (action == 0) {
-            reinterpret_cast<WsSetActionFn>(VA_WS_SET_ACTION + g_delta)(pl, nullptr, 0, 0, 0, 0);
-            if (g_ws.debug) Log("ws idle restarted (step was %d).", step);
-        }
-    }
+    WsRestartIdle(pl);
     WsFreeze(false);
 }
 
@@ -250,12 +266,6 @@ static void WeaponSwitchTick()
         const int action = pl ? *reinterpret_cast<const int*>(pl + 0x618) : -1;
         if (action != lastAction) { lastAction = action; WsTrace("after"); }
     }
-    if (g_ws.pending) { WsFinish(); return; }
-    if (pressed) {
-        if (!g_ws.queued) Log("Weapon switch: queued until attacks are idle.");
-        g_ws.queued = true;
-        g_ws.queuedAt = now;
-    }
     // Player flags measured in game (Frida, 30 Hz with the Y button): [player+0x11A4] is 1 during attack
     // animations; [player+0x2658] is 0 from the attack until the weapon is put away (1 when idle).
     // Swapping before the weapon is put away crashes, so both must be settled for SettleMs.
@@ -263,6 +273,15 @@ static void WeaponSwitchTick()
     if (void* plNow = WsPlayer()) {
         const uint8_t* p = reinterpret_cast<const uint8_t*>(plNow);
         if (*reinterpret_cast<const int*>(p + 0x11A4) != 0 || *reinterpret_cast<const int*>(p + 0x2658) == 0) lastBusy = now;
+    }
+    if (g_ws.pending) {
+        WsFinish(WsGameplay() && !attackHeld && now - lastAttack >= (ULONGLONG)g_ws.quietMs && now - lastBusy >= (ULONGLONG)g_ws.settleMs);
+        return;
+    }
+    if (pressed) {
+        if (!g_ws.queued) Log("Weapon switch: queued until attacks are idle.");
+        g_ws.queued = true;
+        g_ws.queuedAt = now;
     }
     if (!g_ws.queued) return;
     if (now - g_ws.queuedAt > 10000) { g_ws.queued = false; Log("Weapon switch: dropped, no idle moment within 10 s."); return; }

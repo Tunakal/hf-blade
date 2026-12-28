@@ -70,4 +70,6 @@
 #define IDC_BLADEGLOW  1090   // [Display] BladeModeGlow
 #define IDC_L_BLOOD    1091
 #define IDC_BLOOD      1092   // [Debris] KeepBloodStains
+#define IDC_SKIPEYE    1093   // [General] SkipTitleEye
+#define IDC_SKIPCRED   1094   // [General] SkipCredits
 #define IDC_LANGBTN    1080   // top bar: globe + language code, opens the language menu

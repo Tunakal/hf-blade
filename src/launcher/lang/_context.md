@@ -90,7 +90,7 @@ informal or formal "you" the way game menus in your language usually do, consist
 - "Render size" = the resolution the game draws at. "Supersampling" = drawing larger than the screen and
   shrinking for a smoother image. "Aspect-correct field of view" = the view is widened correctly for 16:10
   or ultrawide screens, instead of zooming in.
-- "AFTERMATH" = what stays on the ground after fights (cut pieces, bodies).
+- "AFTERMATH" = what stays on the ground after fights (cut pieces, bodies, blood).
 - "Flurry of cuts" / "Single cut" = two styles of the opening animation (sword slashes across the window).
 - "step / slow motion" (photo mode) = advance the frozen game by one frame / let it run very slowly.
 - "Cheats ... applied to the running game when saved" = changes reach a game that is already running as soon
