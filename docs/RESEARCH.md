@@ -830,6 +830,14 @@ to 300.
   `+0x628`); after the attach, with Raiden in action 0, `SetAction(0, 0, 0, 0)` starts the idle again. 14 swaps: no sinking, no crash.
 - The 0.3.3 diagnostics: `Debug=1` logs every step ("ws ...") and installs the crash probe.
 
+**A load that takes too long (crash of 2026-12-28, dump and log)**
+- The switch 0 -> 4 at 12:39:47 was still loading after 23 s and was dropped. At the crash, two minutes later, the slot was complete (equipped = requested = 4, not loading), but Raiden had no weapon
+  object: a heavy attack (`0x00ba201f`) took the motion table of object 0 (`0 + 0x494`, read at `0x00de4143`). The crash of 2026-12-16 was the same fault at `0x00b871bf`.
+- `0x00b7f5e0(kind)` loads nothing. It sets PlayerManager `+0xE4`, the kind the attacks go by (63 places ask for it). The switch set it with the request, before there was a weapon.
+- **Fix:** when the load outlasts the 3 s stop, the kind is set to 0 (heavy attacks with the sword) and the idle is started again. The switch is never dropped: when the load ends and no attack is
+  running, the kind is set and the weapon attached. If the game has attached it itself in a new scene, only the kind is set. `tests/test_weaponswitch.cpp` replays it: the old code fails, the new one passes.
+  Played on 2026-12-28 in R-07: 10 switches, none of them slow, no crash. The slow case is only covered by the test. Why a load takes that long is not known.
+
 **Settings:** `[WeaponSwitch]` `Enabled`, `PadButton` (XInput mask, default 2 = D-pad down), `Key`, `QuietMs`, `SettleMs`, `Freeze` (1),
 `IdleReset` (1), `Debug` (0).
 
@@ -1892,4 +1900,5 @@ Asked for in issue 14. Both are off by default.
 - **Patch** (`[General] SkipCredits`): the two calls that create it (`0x00d5f6c6`, `0x00d65bb6`) become `XOR EAX,EAX`. The cleanup of both phases tests for this (`0x00d50bd0`, `0x00d57030`).
 - Not known: what plays the music of the credits, and whether it goes on under the logo.
 
-**Played** on 2026-12-28: the eye is skipped, starting a chapter works, and coming back to the title as well. The credits are not played yet.
+**Played** on 2026-12-28: the eye is skipped, starting a chapter works, and coming back to the title as well. `SkipCredits=1` is not played yet. With 0 the
+  story credits ran for 7 minutes at 360 fps, the talk, the results and the title after them were in order.
