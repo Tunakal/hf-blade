@@ -9,7 +9,8 @@ An open-source enhancement mod for *METAL GEAR RISING: REVENGEANCE* (PC, Steam).
 remaster-like experience:
 - any frame rate from 30 to 360 fps with real-time gameplay, QTE, Blade Mode, camera and menu timing;
 - 16:10, wide and ultrawide with an aspect-correct FOV, and optional supersampling;
-- persistent cut debris and enemy bodies;
+- persistent cut debris and enemy bodies, and blood stains that stay on the ground (next version);
+- switches for film grain, the Ripper Mode and Blade Mode glow and screen shake;
 - a photo mode: freeze, free camera with mouse look, frame step and slow motion, an on-screen menu;
 - an experimental quick boss-weapon switch on the D-pad (off by default; the game stands still for a moment while the weapon loads);
 - native DualSense support: adaptive triggers, haptics (USB) and PlayStation button icons;
@@ -19,13 +20,15 @@ remaster-like experience:
 **[Download](https://github.com/Tunakal/hf-blade/releases/latest)** ·
 **[Wiki](https://github.com/Tunakal/hf-blade/wiki)**: installation, photo mode, every setting, troubleshooting.
 
+"Next version" marks what is already in the code here but not in the download yet.
+
 > Status: **work in progress.** HF Blade is still in development and isn't finished yet, so current versions may have critical bugs. I really love this
 > project, and I won't leave it until it's complete.
 >
 > Confirmed in game: 30, 120, 240 and 360 fps, the unlocked menus, 16:10,
-> supersampling, the Sundowner and Armstrong fights at high fps, persistent bodies and debris (including objective progress
-> and zandatsu), the photo mode and its menu, the boss-weapon switch and the cheats. Ultrawide is
-> untested. Keep a backup of your save.
+> supersampling, the Sundowner, Monsoon, Sam and Armstrong fights at high fps, persistent bodies and debris (including objective
+> progress and zandatsu), the photo mode and its menu, the boss-weapon switch and the cheats. Ultrawide was tried at
+> 2560x1080 on a 16:10 screen, not on a real ultrawide monitor. Keep a backup of your save.
 
 ## Screenshots
 
@@ -88,19 +91,24 @@ The mod is a `dinput8.dll` proxy and loads alongside dgVoodoo and ReShade.
 1. **Frame rate.** The multiplier's minimum is lowered to match the chosen frame rate, and the game's 30/60 limiter
    is replaced with a precise one. Fullscreen uses the screen's own refresh rate.
    The automatic brightness no longer makes the game wait for the graphics card (a large gain with dgVoodoo).
-   The start-up logos can be skipped.
+   The start-up logos can be skipped, and in the next version also Raiden's eye on the title screen and the credits.
 2. **Timing fixes.** Systems that count frames are brought back to real time: QTEs, Blade Mode,
    slow-downs and hit-stop, jumps, parry windows, the camera, stick moves such as forward, forward + attack,
    about 2,500 timers, eases and attack decisions of enemies and the player, how far they move and how fast
    they turn, the HUD and the menus.
 3. **Wide screens.** The "1920x1080" option is rendered at your screen's size with an aspect-correct
-   FOV. The HUD keeps its 16:9 proportions, and camera shake can be reduced.
-4. **Debris and bodies** of your last cuts and kills stay on the ground (GEKKOs still explode).
+   FOV. The HUD keeps its 16:9 proportions.
+4. **Effects.** Debris and bodies of your last cuts and kills stay on the ground (GEKKOs still explode), and so does
+   blood in the next version. Film grain and the Ripper Mode and Blade Mode glow can be switched off, and camera
+   shake can be reduced.
 5. **Photo mode (F10)**, **PlayStation button icons**, the **quick weapon switch** and **cheats**.
 
 The mod checks the exe's timestamp and the bytes at each patch site first. If a check fails it leaves
 that feature off and writes the reason to `hfblade.log`. Patches live only in memory; game files are
 never modified. Addresses and evidence: [docs/RESEARCH.md](docs/RESEARCH.md).
+
+Making a moveset mod? [docs/MODDING.md](docs/MODDING.md) has notes on time above 60 fps, gravity, input, actions and the
+`_seq.bxm` files.
 
 ## Known issues
 
