@@ -4,6 +4,8 @@
 // Run: build\test_moresteps.exe "path of METAL GEAR RISING REVENGEANCE.exe"
 #include <windows.h>
 #include <intrin.h>
+#include <atomic>
+#include <thread>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -140,6 +142,42 @@ static float RollFloat()
     return v;
 }
 static int (*volatile g_rollOnce)(uint32_t) = RollOnce;
+static int RollEdi(uint32_t object, uint32_t other)
+{
+    int v;
+    __asm {
+        push  esi
+        push  edi
+        mov   esi, other
+        mov   edi, object
+        push  999
+        push  0
+        lea   ecx, g_gen
+        call  DiceIntEdi
+        pop   edi
+        pop   esi
+        mov   v, eax
+    }
+    return int16_t(v);
+}
+static int RollEbx(uint32_t object, uint32_t other)
+{
+    int v;
+    __asm {
+        push  esi
+        push  ebx
+        mov   esi, other
+        mov   ebx, object
+        push  999
+        push  0
+        lea   ecx, g_gen
+        call  DiceIntEbx
+        pop   ebx
+        pop   esi
+        mov   v, eax
+    }
+    return int16_t(v);
+}
 static void Put(const uint8_t* bytes, size_t n) { memcpy(g_slot, bytes, n); g_slot[n] = 0xC3; g_code = g_slot; }
 static void PutCall(const uint8_t* stub, size_t n)
 {
@@ -299,6 +337,51 @@ int main(int argc, char** argv)
         const auto more = roll(1, 6); (void)more;
         if (a != b || b == c) { ++bad; printf("FAIL dice repeat\n"); }
         g_ticksSlow = 1; UpdateMoreSteps(); if (roll(1, 5) == a) { ++bad; printf("FAIL dice new tick\n"); }
+        // As in the game: the objects are shared out to other threads than the one that counts the frames, differently in every frame.
+        // Per object and 60 Hz tick a 5% roll must succeed in 5% of the ticks at 240 fps too (18.5% without the fix)
+        for (int fast = 0; fast < 2; ++fast) {
+            enum { kThreads = 4, kObjects = 12, kTicks = 20000 };
+            g_camScale = fast ? 0.25f : 1.0f;
+            const int frames = fast ? kTicks * 4 : kTicks;
+            std::atomic<int> frame{ 0 }, next{ kObjects }, done{ 0 };
+            static bool won[kObjects]; long wins = 0;
+            const uint32_t repeats = g_diceRepeats;
+            std::vector<std::thread> pool;
+            for (int t = 0; t < kThreads; ++t) pool.emplace_back([&] {
+                for (int f = 1; f <= frames; ++f) {
+                    while (frame.load() < f) YieldProcessor();
+                    for (int o; (o = next.fetch_add(1)) < kObjects;) if (g_rollOnce(0x5000 + o * 0x40) < 50) won[o] = true;
+                    done.fetch_add(1);
+                }
+            });
+            for (int f = 1; f <= frames; ++f) {
+                const bool tick = !fast || f % 4 == 1;
+                if (tick) for (bool& w : won) { wins += w; w = false; }
+                g_ticksSlow = tick; UpdateMoreSteps();
+                done = 0; next = 0; frame = f;
+                while (done.load() < kThreads) YieldProcessor();
+            }
+            for (auto& t : pool) t.join();
+            for (bool& w : won) { wins += w; w = false; }
+            const double share = double(wins) / (double(kTicks) * kObjects);
+            printf("four threads, 12 objects, %s: 5%% roll succeeds in %.2f%% of the ticks, %u repeats\n", fast ? "240 fps" : "60 fps", share * 100, g_diceRepeats - repeats);
+            if (fabs(share - 0.05) > 0.004 || (fast && g_diceRepeats - repeats != 3u * kTicks * kObjects)) { ++bad; printf("FAIL dice on other threads\n"); }
+        }
+        // Sites that keep the object in EDI or EBX, and a loop counter or a constant in ESI
+        g_camScale = 0.25f;
+        for (auto* f : { &RollEdi, &RollEbx }) {
+            int same = 0, shared = 0;
+            for (int i = 0; i < 200; ++i) {
+                g_ticksSlow = 1; UpdateMoreSteps(); const int a = f(0x7000, 1), b = f(0x7040, 1);
+                g_ticksSlow = 0; UpdateMoreSteps(); same += f(0x7040, 2) == b && f(0x7000, 3) == a; shared += a == b;
+            }
+            if (same != 200 || shared > 5) { ++bad; printf("FAIL dice object register: %d of 200 repeat, %d shared\n", same, shared); }
+        }
+        g_ticksSlow = 1;
+        for (uint32_t va : VA_DICE_EDI) if (!DiceIn(VA_DICE, va)) { ++bad; printf("FAIL %08X is not in VA_DICE\n", va); }
+        for (uint32_t va : VA_DICE_EBX) if (!DiceIn(VA_DICE, va) || DiceIn(VA_DICE_EDI, va)) { ++bad; printf("FAIL %08X is not in VA_DICE\n", va); }
+        for (uint32_t va : VA_DICE_NOT) if (!DiceIn(VA_DICE, va)) { ++bad; printf("FAIL %08X is not in VA_DICE\n", va); }
+        for (uint32_t va : VA_DICE_EBX) { const uint8_t* p = At<uint8_t>(va); int32_t rel; memcpy(&rel, p + 1, 4); if (p[0] != 0xE8 || va + 5 + rel != VA_DICE_INT) { ++bad; printf("FAIL %08X rolls a float\n", va); } }
         for (int i = 0; i < 2; ++i) { const float v = RollFloat(); if (!(v >= 1 && v <= 2)) { ++bad; printf("FAIL float roll %f\n", v); } }
     }
     // Sam's stored press: 10 frames of 60 Hz, then exactly 0, also with a step that never meets 0 by itself

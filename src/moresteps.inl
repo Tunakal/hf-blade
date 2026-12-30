@@ -2,27 +2,30 @@
 #include "timers2.inl"
 
 // Dice rolls. In many enemy states the game rolls "attack now?" again on every rendered frame, so at 240 fps an enemy tried four
-// times as often. A roll of the same call site and the same object (ESI) in the same 60 Hz tick now gives the same result.
+// times as often. A roll of the same call site and the same object in the same 60 Hz tick now gives the same result.
 // Only the calls in VA_DICE are redirected; every other random number (directions, effects, sounds) stays as it is.
+// The game updates its objects on a thread of its own and four or five helpers, never on the thread of LimiterHook. Up to 0.4.3 this code
+// worked on the LimiterHook thread only, so it did nothing in play (section 65). Hence the lock, and the counts in the log.
 struct DiceEntry {
     uint32_t site, object, tick, frame;
     uint8_t  next, count;                       // rolls of this site and object in this frame / stored in this tick
     struct { uint32_t lo, hi, value; } roll[8]; // several in one frame: a loop, or one place in a shared helper
 };
 static DiceEntry g_dice[1024];
-static uint32_t  g_diceFrame = 1, g_diceTick = 1, g_diceRepeats = 0;
-static DWORD     g_diceThread = 0;
+static uint32_t  g_diceFrame = 1, g_diceTick = 1, g_diceRolls = 0, g_diceRepeats = 0;
+static SRWLOCK   g_diceLock = SRWLOCK_INIT;
 typedef int32_t (__fastcall* DiceIntFn)(void* gen, void* edx, int32_t lo, int32_t hi);
 typedef float   (__fastcall* DiceFloatFn)(void* gen, void* edx, float lo, float hi);
 static uintptr_t g_diceIntAddr = 0, g_diceFloatAddr = 0;
 
-// The stored value of this roll, or nullptr and the place for a new one in *store (nullptr: do not store).
-static const uint32_t* DiceLookup(uint32_t site, uint32_t object, uint32_t lo, uint32_t hi, uint32_t** store)
+// The result to use: the one stored for this roll in this tick, else the fresh one, which is stored. Nothing is called with the lock held.
+static uint32_t DiceShare(uint32_t site, uint32_t object, uint32_t lo, uint32_t hi, uint32_t fresh)
 {
-    *store = nullptr;
-    if (!g_hfrOn || g_camScale >= 1.0f || GetCurrentThreadId() != g_diceThread) return nullptr;
+    if (!g_hfrOn || g_camScale >= 1.0f) return fresh;
     uint32_t h = (site * 0x9E3779B1u) ^ (object * 0x85EBCA6Bu);
     h ^= h >> 15;
+    AcquireSRWLockExclusive(&g_diceLock);
+    ++g_diceRolls;
     DiceEntry* e = nullptr;
     for (uint32_t i = 0; i < 16 && !e; ++i) {
         DiceEntry& c = g_dice[(h + i) & (_countof(g_dice) - 1)];
@@ -32,45 +35,67 @@ static const uint32_t* DiceLookup(uint32_t site, uint32_t object, uint32_t lo, u
             e->site = site; e->object = object; e->tick = g_diceTick; e->frame = g_diceFrame; e->next = e->count = 0;
         }
     }
-    if (!e) return nullptr;
-    if (e->frame != g_diceFrame) { e->frame = g_diceFrame; e->next = 0; }
-    if (e->next >= _countof(e->roll)) return nullptr;
-    auto& r = e->roll[e->next++];
-    if (e->next <= e->count && r.lo == lo && r.hi == hi) { ++g_diceRepeats; return &r.value; }
-    e->count = e->next;   // new, or not the same roll as before: what follows is new too
-    r.lo = lo; r.hi = hi;
-    *store = &r.value;
-    return nullptr;
+    if (e && e->frame != g_diceFrame) { e->frame = g_diceFrame; e->next = 0; }
+    if (e && e->next < _countof(e->roll)) {
+        auto& r = e->roll[e->next++];
+        if (e->next <= e->count && r.lo == lo && r.hi == hi) { ++g_diceRepeats; fresh = r.value; }
+        else {
+            e->count = e->next;   // new, or not the same roll as before: what follows is new too
+            r.lo = lo; r.hi = hi; r.value = fresh;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_diceLock);
+    return fresh;
 }
 extern "C" int32_t __fastcall DiceIntImpl(void* gen, uint32_t object, int32_t lo, int32_t hi)
 {
-    uint32_t* store;
-    if (const uint32_t* v = DiceLookup(uint32_t(reinterpret_cast<uintptr_t>(_ReturnAddress())), object, uint32_t(lo), uint32_t(hi), &store)) return int32_t(*v);
-    const int32_t v = reinterpret_cast<DiceIntFn>(g_diceIntAddr)(gen, nullptr, lo, hi);
-    if (store) *store = uint32_t(v);
-    return v;
+    const uint32_t site = uint32_t(reinterpret_cast<uintptr_t>(_ReturnAddress()));
+    return int32_t(DiceShare(site, object, uint32_t(lo), uint32_t(hi), uint32_t(reinterpret_cast<DiceIntFn>(g_diceIntAddr)(gen, nullptr, lo, hi))));
 }
 extern "C" float __fastcall DiceFloatImpl(void* gen, uint32_t object, float lo, float hi)
 {
-    uint32_t a, b, *store;
-    memcpy(&a, &lo, 4); memcpy(&b, &hi, 4);
-    float v;
-    if (const uint32_t* s = DiceLookup(uint32_t(reinterpret_cast<uintptr_t>(_ReturnAddress())), object, a, b, &store)) { memcpy(&v, s, 4); return v; }
-    v = reinterpret_cast<DiceFloatFn>(g_diceFloatAddr)(gen, nullptr, lo, hi);
-    if (store) memcpy(store, &v, 4);
+    const uint32_t site = uint32_t(reinterpret_cast<uintptr_t>(_ReturnAddress()));
+    float v = reinterpret_cast<DiceFloatFn>(g_diceFloatAddr)(gen, nullptr, lo, hi);
+    uint32_t a, b, c;
+    memcpy(&a, &lo, 4); memcpy(&b, &hi, 4); memcpy(&c, &v, 4);
+    c = DiceShare(site, object, a, b, c);
+    memcpy(&v, &c, 4);
     return v;
 }
-// The generators are __thiscall with two arguments. EDX is free there, so it brings the object along.
-extern "C" __declspec(naked) void DiceInt() { __asm { __asm mov edx, esi __asm jmp DiceIntImpl } }
-extern "C" __declspec(naked) void DiceFloat() { __asm { __asm mov edx, esi __asm jmp DiceFloatImpl } }
+// The generators are __thiscall with two arguments. EDX is free there, so it brings the object along: ESI, at some sites EDI or EBX.
+#define HFB_DICE(name, reg, impl) extern "C" __declspec(naked) void name() { __asm { __asm mov edx, reg __asm jmp impl } }
+HFB_DICE(DiceInt, esi, DiceIntImpl)
+HFB_DICE(DiceIntEdi, edi, DiceIntImpl)
+HFB_DICE(DiceIntEbx, ebx, DiceIntImpl)
+HFB_DICE(DiceFloat, esi, DiceFloatImpl)
+HFB_DICE(DiceFloatEdi, edi, DiceFloatImpl)
 static const uintptr_t VA_DICE_INT = 0x00DDE2D0, VA_DICE_FLOAT = 0x00DDE300;
+static const uint32_t VA_DICE_EDI[] = { 0x0050FD1C, 0x00534CFC, 0x0056BA9B, 0x0056BD5B, 0x006FA09B, 0x006FA35B, 0x007F6930, 0x0080190C, 0x008121C7, 0x0083119B, 0x0083145B, 0x00AF4587 };
+static const uint32_t VA_DICE_EBX[] = { 0x00478E7B, 0x0063FC48, 0x006B4673, 0x006CE4CD, 0x00731AA8, 0x0076E57F, 0x007AB8CB, 0x00B1FC1F, 0x00B53AD7 };
+static const uint32_t VA_DICE_NOT[] = { 0x005902AE, 0x0065E369, 0x007529A9, 0x00B03A29 };   // no register holds the object: left to the game
+template <size_t N> static bool DiceIn(const uint32_t (&list)[N], uint32_t va) { for (uint32_t v : list) if (v == va) return true; return false; }
+static const void* DiceHook(uint32_t va, bool whole)
+{
+    if (DiceIn(VA_DICE_NOT, va)) return nullptr;
+    if (DiceIn(VA_DICE_EDI, va)) return whole ? reinterpret_cast<const void*>(&DiceIntEdi) : reinterpret_cast<const void*>(&DiceFloatEdi);
+    if (DiceIn(VA_DICE_EBX, va)) return whole ? reinterpret_cast<const void*>(&DiceIntEbx) : nullptr;
+    return whole ? reinterpret_cast<const void*>(&DiceInt) : reinterpret_cast<const void*>(&DiceFloat);
+}
 
-static void UpdateMoreSteps()   // once per frame, last
+static void UpdateMoreSteps()   // once per frame, last. The objects' update is over then
 {
     for (TimeStep& t : g_moreSteps) ScaleStep(t);
-    g_diceThread = GetCurrentThreadId();
+    AcquireSRWLockExclusive(&g_diceLock);
     ++g_diceFrame;
     if (g_ticksSlow > 0) ++g_diceTick;
+    ReleaseSRWLockExclusive(&g_diceLock);
+}
+static void LogDice()   // with the frame times, about once a minute
+{
+    static uint32_t rolls = 0, repeats = 0;
+    const uint32_t n = g_diceRolls - rolls, r = g_diceRepeats - repeats;
+    rolls += n; repeats += r;
+    if (n) Log("enemy decisions: %u rolls, %u of them repeats within a 60 Hz tick", n, r);
 }
 
 // Copies the stubs into executable memory and fills their holes. Returns the start of the copy.
@@ -166,10 +191,9 @@ static void InstallMoreSteps(const char* ini)
             memcpy(&rel, p + 1, sizeof rel);
             const uintptr_t target = va + 5 + rel;
             if (p[0] != 0xE8 || (target != VA_DICE_INT && target != VA_DICE_FLOAT)) { Log("Signature mismatch at Dice (0x%08X).", (unsigned)(va + g_delta)); continue; }
-            WriteCall(va, target == VA_DICE_INT ? reinterpret_cast<const void*>(&DiceInt) : reinterpret_cast<const void*>(&DiceFloat), 5);
-            ++dice;
+            if (const void* hook = DiceHook(va, target == VA_DICE_INT)) { WriteCall(va, hook, 5); ++dice; }
         }
     }
     Log("More timers: %u of %u steps, %u of %u counters, %u of %u enemy decisions in real time.", steps, (unsigned)_countof(VA_MORE_STEPS),
-        stubs, (unsigned)_countof(STUB_SITES), dice, (unsigned)_countof(VA_DICE));
+        stubs, (unsigned)_countof(STUB_SITES), dice, (unsigned)(_countof(VA_DICE) - _countof(VA_DICE_NOT)));
 }

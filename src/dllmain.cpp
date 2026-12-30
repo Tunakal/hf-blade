@@ -861,6 +861,7 @@ static int CompareFloat(const void* a, const void* b)
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
+static void LogDice();   // moresteps.inl
 static void LogFrameTimes()
 {
     const int n = g_ftCount;
@@ -893,6 +894,7 @@ static void Stats()
     Log("fps=%.1f hfr=%d mode=%d mult=%.3f scale=%.5f minMult=%.3f",
         frames / secs, g_hfrOn, *At<int>(VA_RATE_MODE), *At<float>(VA_FRAME_MULT), *At<float>(VA_MULT_SCALE), g_minMult);
     LogFrameTimes();
+    LogDice();
     frames = 0;
     windowStart = now;
 }
