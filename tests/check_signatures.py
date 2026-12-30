@@ -136,7 +136,9 @@ RELOCATED.update({"BladeWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enume
     0x89DEF3, 0x8A01FC, 0x8CFBB8, 0x8D4791, 0xB319FB, 0xB31E51, 0xB6601E, 0xB6644E, 0xB669AF, 0xBC787A, 0xBF03F2, 0xBF0ABB))})
 SITES.update({"TugFull": (0x58F859, bytes.fromhex("D88610090000")), "TextScramble": (0xCB195C, bytes.fromhex("019ECC0E0000")),
               "TextScrambleLines": (0xCCD524, bytes.fromhex("396E0C7C02FF07")),
-              "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8"))})
+              "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8")),
+              "CutEaseSam": (0x8719B0, bytes.fromhex("D98780000000DCC8")),
+              "CutEaseWolf": (0x8B3E40, bytes.fromhex("D98780000000DCC8"))})
 SITES["BladeWindowSt"] = (0x50AA23, bytes.fromhex("D986A4400000D8E1"))
 
 # Follow camera (camfollow.inl): FMUL dword [k], the tables are read from that file
@@ -175,7 +177,7 @@ def _int_counters():
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
     return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-5]), &", s)]
 INT_COUNTERS = _int_counters()
-assert len(INT_COUNTERS) == 45
+assert len(INT_COUNTERS) == 48
 SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E", b"\xFF\x8E", b"\x89\x83")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
@@ -186,7 +188,7 @@ def _ui_counters():
     return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
             re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
 UI_COUNTERS = _ui_counters()
-assert len(UI_COUNTERS) == 32
+assert len(UI_COUNTERS) == 36
 # The options menu selection (row index, row gap) is stepped per press, not per frame: never a timer
 assert 0x9B854F not in [c[0] for c in UI_COUNTERS] and 0x9B8159 not in [t[0] for t in TIME_STEPS]
 SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
@@ -255,7 +257,7 @@ def _more():
     dice = [int(x, 16) for x in re.findall(r"0x([0-9A-F]{6})\b", t[t.index("VA_DICE[]"):])]
     return steps, stubs, dice
 MORE_STEPS, MORE_STUBS, DICE = _more()
-assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (506, 210, 1117)
+assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (521, 210, 1117)
 SITES.update({"DiceInt": (0xDDE2D0, bytes.fromhex("8B110FBF442408")), "DiceFloat": (0xDDE300, bytes.fromhex("518B01"))})
 # No code may be patched twice: ranges of all new sites against each other and against the older tables
 _R = sorted([(v, v + 6) for v, *_ in MORE_STEPS] + [(v, v + n) for v, n, *_ in MORE_STUBS] + [(v, v + 5) for v in DICE])
@@ -308,7 +310,7 @@ def _move_hooks():   # MOVE_HOOKS (section 57) and the values of the constants
     return hooks, [(int(v, 16), float(x)) for v, x in re.findall(r"\{ 0x(01[0-9A-F]{6}), ([-0-9.e]+)f, k", t)] + [(0x16456A4, 90000.0)]
 MOVE_HOOKS, MOVE_VALUES = _move_hooks()
 assert len(MOVE_HOOKS) == 14 and all(len(b) >= 6 for _, b, _ in MOVE_HOOKS)
-assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (201, 146)
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (222, 152)
 SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
 SITES.update({"MoveSink%X" % v: (v, bytes.fromhex("DDD9D9EED91424")) for v in (0x4DB8DE, 0x6D6EDE, 0x7DDCDE)})
 SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))

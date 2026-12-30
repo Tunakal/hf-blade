@@ -67,6 +67,9 @@ HFB_COUNTER_DOWN(CounterDown8D4, 0x8D4)     // an object's wait
 HFB_COUNTER_DOWN(CounterDown6F0, 0x6F0)     // camera: 15 frames before it lets go
 HFB_COUNTER_DEC(CounterDec954, 0x954)       // em0130's end: explosions, then the end of the phase
 // Not here on purpose: 0xB3B07B (em0010, +0x1ACC) and its copies count the hits a soldier has taken, not frames.
+HFB_COUNTER_UP(CounterUp1484, 0x1484)       // Monsoon: frames in which he hardly moved ("stuck", he picks something else)
+HFB_COUNTER_UP(CounterUp1140, 0x1140)       //   the same for em0070 and its copy
+HFB_COUNTER_UP(CounterUp1210, 0x1210)
 // Player: frames in which the stick keeps its direction after the camera turned round. "DEC EAX; MOV [EBX+0x37E8], EAX".
 // Only "> 0" is asked, so stopping at 0 instead of the game's -1 changes nothing.
 extern "C" __declspec(naked) void CounterDown37E8()
@@ -115,6 +118,7 @@ static const struct { uintptr_t va; uint32_t off; uint8_t kind; void (*stub)(); 
     { 0x00AEB947, 0x1F9C, 1, &CounterUp1F9C }, { 0x00AEB964, 0x1FA0, 0, &CounterDown1FA0 },
     { 0x005CA371, 0x8D4, 0, &CounterDown8D4 }, { 0x00DD1EF2, 0x6F0, 0, &CounterDown6F0 },
     { 0x00613092, 0x954, 4, &CounterDec954 },
+    { 0x0051C4F7, 0x1484, 1, &CounterUp1484 }, { 0x00469617, 0x1140, 1, &CounterUp1140 }, { 0x0079CDC7, 0x1210, 1, &CounterUp1210 },
     { 0x00B93ACD, 0x37E8, 5, &CounterDown37E8 }, { 0x00A9A7B8, 0x37E8, 5, &CounterDown37E8 },
 };
 

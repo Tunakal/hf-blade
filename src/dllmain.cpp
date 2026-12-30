@@ -1548,7 +1548,7 @@ static void InstallBladeWindows()
 
 // Blade Mode cut angle: the plane eases toward the stick by k = [EDI+0x80] per frame, and the smoothed stick length
 // [EDI+0x78] by k * k. Replaces FLD [EDI+0x80]; FMUL ST, ST: leaves the scaled k * k in ST0 and the scaled k in the field.
-static const uintptr_t VA_CUT_EASE = 0x00BB608D;
+static const uintptr_t VA_CUT_EASE[] = { 0x00BB608D, 0x008719B0, 0x008B3E40 };   // Raiden, Sam, Blade Wolf
 static const uint8_t   kCutEaseOrig[] = { 0xD9, 0x87, 0x80, 0x00, 0x00, 0x00, 0xDC, 0xC8 };
 extern "C" float __cdecl CutEase(float* k)
 {
@@ -1604,10 +1604,10 @@ static void InstallBlade(const char* ini)
     InstallArmstrongQte();
     InstallArmstrongCarry();
     InstallBladeWindows();
-    if (Matches("CutEase", VA_CUT_EASE, kCutEaseOrig, sizeof kCutEaseOrig)) {
-        WriteCall(VA_CUT_EASE, &CutEaseHook, sizeof kCutEaseOrig);
-        Log("Blade Mode: the cut angle follows the stick in real time.");
-    }
+    unsigned eases = 0;
+    for (uintptr_t va : VA_CUT_EASE)
+        if (Matches("CutEase", va, kCutEaseOrig, sizeof kCutEaseOrig)) { WriteCall(va, &CutEaseHook, sizeof kCutEaseOrig); ++eases; }
+    Log("Blade Mode: the cut angle follows the stick in real time (%u of %u characters).", eases, (unsigned)_countof(VA_CUT_EASE));
 
     unsigned drains = 0;
     for (uintptr_t va : VA_BLADE_DRAIN)
