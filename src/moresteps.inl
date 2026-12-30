@@ -93,6 +93,28 @@ static const uint8_t* BuildStubs()
 }
 static bool IsMenuCode(uintptr_t va) { return (va >= 0x00C80000 && va < 0x00DA0000) || (va >= 0x00980000 && va < 0x009D0000); }
 
+// Playable Sam's stored button press: 10 frames, and the game waits for exactly 0. In real time it went past 0 and stayed for ever, so an old
+// press could start a move by itself. Stops at 0 now. "FSUB [1.0]", EAX is loaded again behind it.
+extern "C" __declspec(naked) void SamBufferHook()
+{
+    __asm {
+        fsub  dword ptr [g_camScale]
+        fldz
+        fcomp st(1)
+        fnstsw ax
+        test  ah, 1            // 0 < the rest
+        jnz   done
+        fstp  st(0)
+        fldz
+    done:
+        ret
+    }
+}
+static const uintptr_t VA_SAM_BUFFER = 0x0085DC23, VA_SAM_BUFFER_ONE = 0x0163B5E0;
+// A soldier of the Sam DLC (EmC010) waits until his counter IS the limit. At 30 fps it goes up by 2 and could step over it: "is or is past" now (JNE -> JL).
+static const uintptr_t VA_WAIT_EQUAL = 0x0070A3E7;
+static const uint8_t   kWaitEqualOrig[] = { 0x75, 0x0C, 0x81, 0xA6, 0xA4, 0x0E, 0x00, 0x00 };
+
 static void InstallMoreSteps(const char* ini)
 {
     // MoreTimingFix and EnemyDecisionFix: to find a fault without switching off the older fixes too
@@ -126,6 +148,14 @@ static void InstallMoreSteps(const char* ini)
             WriteCall(s.va, code + s.stub, s.len);
             ++stubs;
         }
+    }
+    if (game) {
+        uint8_t want[6] = { 0xD8, 0x25 };
+        const uint32_t one = uint32_t(VA_SAM_BUFFER_ONE + g_delta);
+        memcpy(want + 2, &one, sizeof one);
+        if (Matches("SamBuffer", VA_SAM_BUFFER, want, sizeof want)) WriteCall(VA_SAM_BUFFER, reinterpret_cast<const void*>(&SamBufferHook), sizeof want);
+        const uint8_t less = 0x7C;
+        if (Matches("WaitEqual", VA_WAIT_EQUAL, kWaitEqualOrig, sizeof kWaitEqualOrig)) WriteBytes(VA_WAIT_EQUAL, &less, 1);
     }
     if (decide) {
         g_diceIntAddr = VA_DICE_INT + g_delta;

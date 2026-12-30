@@ -301,6 +301,29 @@ int main(int argc, char** argv)
         g_ticksSlow = 1; UpdateMoreSteps(); if (roll(1, 5) == a) { ++bad; printf("FAIL dice new tick\n"); }
         for (int i = 0; i < 2; ++i) { const float v = RollFloat(); if (!(v >= 1 && v <= 2)) { ++bad; printf("FAIL float roll %f\n", v); } }
     }
+    // Sam's stored press: 10 frames of 60 Hz, then exactly 0, also with a step that never meets 0 by itself
+    for (float m : { 1.0f, 2.0f, 1.994f, 0.5f, 0.4137f, 0.2512f }) {
+        g_camScale = m;
+        float v = 10; int frames = 0;
+        while (v != 0 && frames < 1000) { float r; __asm { fld v __asm call SamBufferHook __asm fstp r } v = r; ++frames; }
+        if (fabsf(frames * m - 10) > m + 1e-3f) { ++bad; printf("FAIL Sam's stored press: step %.4f, %d frames\n", m, frames); }
+    }
+    // The waiting soldier (0x70A3D5), run from the game's own code with our counter: must end for even and odd limits at 30 fps too
+    {
+        const uint8_t* stub = nullptr; for (const auto& s : STUB_SITES) if (s.va == 0x70A3D5) stub = code + s.stub;
+        uint8_t* p = At<uint8_t>(0x70A3D5); const int32_t rel = int32_t(stub - (p + 5));
+        if (memcmp(At<uint8_t>(VA_WAIT_EQUAL), kWaitEqualOrig, sizeof kWaitEqualOrig)) { ++bad; printf("FAIL the soldier's wait is not there\n"); }
+        p[0] = 0xE8; memcpy(p + 1, &rel, 4); p[5] = 0x90; *At<uint8_t>(VA_WAIT_EQUAL) = 0x7C;
+        const uint8_t in[] = { 0x56, 0x57, 0xBF, 1, 0, 0, 0, 0xE9 };   // PUSH ESI; PUSH EDI; MOV EDI, 1; JMP there. It pops both and returns
+        memcpy(g_slot, in, sizeof in); const int32_t to = int32_t(p - (g_slot + 12)); memcpy(g_slot + 8, &to, 4); g_code = g_slot;
+        for (int ticks : { 1, 2 }) for (int limit = 57; limit < 63; ++limit) {
+            Fresh(); uint8_t* o = reinterpret_cast<uint8_t*>(uintptr_t(g_r.esi)); const Regs r0 = g_r;
+            *reinterpret_cast<int*>(o + 0x1B80) = limit; *reinterpret_cast<int*>(o + 0x1B84) = 1; g_ticksSlow = ticks;
+            int frames = 0; do { g_r = r0; RunCode(); ++frames; } while (g_r.eax && frames < 500);
+            if (abs(frames * ticks - limit) > 2) { ++bad; printf("FAIL waiting soldier: %d ticks a frame, limit %d, %d frames\n", ticks, limit, frames); }
+        }
+        g_ticksSlow = 1;
+    }
     printf(bad ? "%d failures\n" : "more steps: PASS\n", bad);
     return bad != 0;
 }

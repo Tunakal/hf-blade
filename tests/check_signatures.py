@@ -160,6 +160,7 @@ def _time_steps():
 TIME_STEPS = _time_steps()
 assert len(TIME_STEPS) > 100
 RELOCATED.update({"TimeStep%d" % i: t for i, t in enumerate(TIME_STEPS)})
+RELOCATED["SamBuffer"] = (0x85DC23, 0x163B5E0, 0x25)   # moresteps.inl
 def _look_steps():
     import os, re
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "timesteps.inl"), encoding="utf-8").read()
@@ -241,7 +242,9 @@ SITES.update({"GamePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5
 SITES.update({"LockPitch": (0xDC4175, bytes.fromhex("D84C2414DEC2")), "BattlePoint": (0xDC6E46, bytes.fromhex("D9471CD94720")),
               "FreePoint": (0xDB3613, bytes.fromhex("D9411CD94120")), "HeightBlend": (0xDB2607, bytes.fromhex("D8AEC0070000")),
               "HeightBlend2": (0xDB37F7, bytes.fromhex("D8AEC0070000")), "AutoPitch": (0xDA4561, bytes.fromhex("D88EE0060000")),
-              "MotionCam": (0xDBD2A6, bytes.fromhex("D9E8D886F0000000"))})
+              "MotionCam": (0xDBD2A6, bytes.fromhex("D9E8D886F0000000")),
+              "MotionCamPlay": (0xDBD2B9, bytes.fromhex("D886F0000000")),
+              "WaitEqual": (0x70A3E7, bytes.fromhex("750C81A6A40E0000"))})
 # Tables of timers2.inl (section 44): constants, stubs with their original bytes, dice rolls
 def _more():
     import os, re
