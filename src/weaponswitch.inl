@@ -278,7 +278,10 @@ static void WeaponSwitchTick()
         WsFinish(WsGameplay() && !attackHeld && now - lastAttack >= (ULONGLONG)g_ws.quietMs && now - lastBusy >= (ULONGLONG)g_ws.settleMs);
         return;
     }
-    if (pressed) {
+    // The button is also "down" in menus: a press there waited here and changed the weapon in the first frame of the next scene.
+    const bool playing = WsGameplay();
+    if (g_ws.queued && !playing) { g_ws.queued = false; Log("Weapon switch: dropped, the game left normal play."); }
+    if (pressed && playing) {
         if (!g_ws.queued) Log("Weapon switch: queued until attacks are idle.");
         g_ws.queued = true;
         g_ws.queuedAt = now;
@@ -291,7 +294,6 @@ static void WeaponSwitchTick()
         if (why != lastWhy) { lastWhy = why; WsTrace(why == 1 ? "queued: attack held" : why == 2 ? "queued: quiet time" : why == 3 ? "queued: settling" : "queued: ready"); }
     }
     if (attackHeld || now - lastAttack < (ULONGLONG)g_ws.quietMs || now - lastBusy < (ULONGLONG)g_ws.settleMs) return;
-    if (!WsGameplay()) return;
     g_ws.queued = false;
     WsRequestNext();
 }

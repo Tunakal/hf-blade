@@ -90,6 +90,14 @@ int main()
     who = 1; *At<void*>(VA_WS_PLAYER) = player[1]; Run(1000); *At<int>(VA_WS_LOADING) = 0; *At<int>(VA_WS_EQUIPPED) = 3; weapon = 3; Run(2000);
     Check("new scene: not attached twice", attached, 0); Check("new scene: kind", kind, 3); Check("new scene: finished", g_ws.pending, 0); Check("new scene: world runs", Stopped(), 0);
     Attack(); Check("new scene: attack", crashes, 0);
+
+    // A press in a menu (2026-12-30: D-pad down is also the menu's "down"): nothing may change when the next scene starts.
+    loadMs = 40; *At<int>(VA_WS_REQUESTED) = 3; Run(2000);
+    *At<int>(VA_RATE_MODE) = 1; Run(100); Press(); Run(1000); *At<int>(VA_RATE_MODE) = 0; Run(3000); Check("press in a menu", weapon, 3);
+    *At<uint32_t>(VA_WORLD_FLAGS) |= 0x80000000u; Press(); Run(500); *At<uint32_t>(VA_WORLD_FLAGS) &= 0x7FFFFFFFu; Run(3000); Check("press with the world stopped", weapon, 3);
+    // Pressed during an attack: still waits for its end. Pressed during an attack that a scene change cuts off: forgotten.
+    Busy(true); Run(100); Press(); Run(1000); Check("press in an attack: waits", weapon, 3); Busy(false); Run(1500); Check("press in an attack: done after it", weapon, 4);
+    Run(2000); Busy(true); Run(100); Press(); Run(200); *At<int>(VA_RATE_MODE) = 1; Run(1000); *At<int>(VA_RATE_MODE) = 0; Busy(false); Run(3000); Check("press before a scene change", weapon, 4);
     printf(bad ? "FAILED\n" : "PASS\n");
     return bad != 0;
 }
