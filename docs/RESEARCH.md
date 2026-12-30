@@ -919,8 +919,19 @@ Reported 2026-11-12: the right-stick camera turned faster the higher the frame r
   (`DEC [ECX+0x54]`, and at 0 it marks the item empty).
 - **Patch** (`src/cheats.inl`, `[Cheats]`):
   - `InfiniteHealth` / `InfiniteFuelCells`: once per frame on the main thread, HP and every usable
-    cell are set to their maximum (not while `+0x4E4` is set). A hit that takes all HP in one frame,
-    or a scripted death, still kills.
+    cell are set to their maximum (not while `+0x4E4` is set).
+  - One strong hit (since 2026-12-30, static): Raiden's hit code (`0x00c04430`, vtable `+0x3CC`) tests HP <= 0
+    right after the hit (`0x00c04e2c`),
+    before that refill, so a hit bigger than the whole health killed. `0x00b87840` is the only code that
+    takes damage off the player's HP (one caller, `0x00b94640`). With `InfiniteHealth` on, an entry detour
+    there (`83 B9 28 38 00 00 00`) lets a hit take at most HP - 1. Still deadly: hits with bit 4 at
+    `+0x8C` (HP = -1 at `0x00c04e22`) and scripted kills (damage 30000, `0x00b7ce20` / `0x00b7ce60`).
+    `tests/test_cheats.cpp` runs the hook on the game's own function.
+  - `NoDamage` (2026-12-30, static): the hit code of the three playable characters (Raiden `0x00c04430`, Sam
+    `0x00893bd0`, Blade Wolf `0x008c7e40`) tries the parry first, then calls `0x00a8ef10` (invincible while the
+    float at `+0x8D8` is above 0) unless bit `0x20` of `0x01bea094` says the hit must land. The three calls
+    (`0x00c044aa`, `0x00893c2a`, `0x008c7e95`) get "yes". The game's invincible path (`0x00bbdc50`) ignores the hit
+    but still kills on bit 4 at `+0x8C`. Damage that comes another way is taken off as 0 in the `0x00b87840` detour.
   - `InfiniteRepairItems`: an entry detour at `0x0094d8d0` (`FF 49 54 8B 41 54`) returns without the
     `DEC` for those two item ids.
   - The flags are re-read when `hfblade.ini` changes (checked once a second), so the launcher can

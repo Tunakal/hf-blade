@@ -137,6 +137,7 @@ BEGIN
 
     // Cheats
     CONTROL         "Infinite health", IDC_CH_HEALTH, "Button", BTN, 0, 0, 10, 10
+    CONTROL         "Take no damage", IDC_CH_NODAMAGE, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Infinite fuel cells", IDC_CH_FUEL, "Button", BTN, 0, 0, 10, 10
     CONTROL         "Infinite Repair Units and Electrolyte packs", IDC_CH_ITEMS, "Button", BTN, 0, 0, 10, 10
 
