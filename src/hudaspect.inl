@@ -21,6 +21,7 @@ static const uintptr_t VA_UI_SCISSOR = 0x00F98BF0;                              
 static const uintptr_t VA_UI_SCISSOR_CALLS[] = { 0x00A20DF2, 0x00CCBF54, 0x00CCD1FF };
 static const uintptr_t VA_WORLD_TO_SCREEN = 0x00D9FA80;                                   // thiscall (float* out, const vec* pos)
 static const uintptr_t VA_WTS_UI_CALLS[] = {
+    0x009876E8, 0x00987846, 0x0098458A, 0x00993731,   // panels that follow Raiden (weapons, QTE call, codec call), weapon select
     0x00CB76EA, 0x00CB7FFB, 0x00CB819B, 0x00CB8CFA, 0x00CB93DA, 0x00CBB93E, 0x00CC0FC0, 0x00CC64F8, 0x00CDA7E9, 0x00CEBCFB,
     0x00CEBDAD, 0x00CEE44B, 0x00CEE4F6, 0x00CEEBD3, 0x00CEEC85, 0x00CEF0B5, 0x00CEF244, 0x00CEF49C, 0x00CEFAEC, 0x00CEFC07,
     0x00CF2314, 0x00CF23F7, 0x00CF3265, 0x00CFF9C7, 0x00CFF9E3, 0x00CFFD8F, 0x00D001E8, 0x00D005B4, 0x00D009C4, 0x00D00B8F,

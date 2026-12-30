@@ -34,6 +34,7 @@ HFB_UI_COUNTER(UiCounter114, 0x114)
 HFB_UI_COUNTER(UiCounterD8, 0xD8)
 HFB_UI_COUNTER(UiCounterE4, 0xE4)
 HFB_UI_COUNTER(UiCounter104, 0x104)
+HFB_UI_COUNTER(UiCounter248, 0x248)
 HFB_UI_STORE(UiStore248, esi, 0x248)
 // "ADD [ECX+0x120], ESI" (ESI = 1)
 extern "C" __declspec(naked) void UiCounter120()
@@ -82,6 +83,9 @@ static const struct { uintptr_t va; uint8_t op[2]; uint32_t off; void (*stub)();
     { 0x00CD1797, { 0x01, 0x96 }, 0xB4, &UiCounterB4 },   { 0x00CD185E, { 0x01, 0x96 }, 0xB4, &UiCounterB4 },     // HUD icon blink
     { 0x00CB53F7, { 0x01, 0xB1 }, 0x120, &UiCounter120 }, { 0x00CB5417, { 0x01, 0xB1 }, 0x120, &UiCounter120 },   // blink every second
     { 0x00D1BB67, { 0x89, 0x86 }, 0x248, &UiStore248 },   { 0x00CCE8A2, { 0x89, 0x81 }, 0x200, &UiDown200 },      // bar roll-up (20), 5-frame hide
+    // section 63: codec, the call ends when no line comes for 120 frames
+    { 0x0099C0B6, { 0x01, 0x9E }, 0x248, &UiCounter248 }, { 0x0099C118, { 0x01, 0x9E }, 0x248, &UiCounter248 },
+    { 0x0099C210, { 0x01, 0x9E }, 0x248, &UiCounter248 }, { 0x0099C2FF, { 0x01, 0x9E }, 0x248, &UiCounter248 },
 };
 
 static void InstallUiCounters(const char* ini)

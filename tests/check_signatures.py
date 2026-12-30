@@ -70,6 +70,10 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "MenuHold0": (0x99495C, bytes.fromhex("E8BF3C3100")),
          "MenuHold1": (0x9BCAB2, bytes.fromhex("E869BB2E00")),
          "ChMaxHp": (0xB7C980, bytes.fromhex("56578BF1")),
+         "ChHit": (0xB87840, bytes.fromhex("83B92838000000")),
+         "ChInvRaiden": (0xC044AA, bytes.fromhex("E861AAE8FF")),
+         "ChInvSam": (0x893C2A, bytes.fromhex("E8E1B21F00")),
+         "ChInvWolf": (0x8C7E95, bytes.fromhex("E876701C00")),
          "ChConsume": (0x94D8D0, bytes.fromhex("FF49548B4154")),
          "SndPost": (0xE5E050, bytes.fromhex("83EC0C8B4424108B4C2414")),
          "SndPostBgm": (0xE5E1B0, bytes.fromhex("8B442404566A0050E8")),
@@ -95,6 +99,7 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "ScriptRay": (0xD60787, bytes.fromhex("FF44241033F6")),
          "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
          "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000")),
+         "StickHist0": (0xBD6221, bytes.fromhex("8B8670010000")), "StickHist1": (0x890021, bytes.fromhex("8B8670010000")), "StickHist2": (0x8C2EC1, bytes.fromhex("8B8670010000")),
          "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00")),
          "LogoSkip": (0xA49A70, bytes.fromhex("5356578BF1E816F054003D560500007F47"))}
 # Fullscreen present parameters: opcode, relocated operand, immediate
@@ -131,7 +136,11 @@ RELOCATED.update({"BladeWindow%d" % i: (va, 0x0163B5E0, 0x25) for i, va in enume
     0x89DEF3, 0x8A01FC, 0x8CFBB8, 0x8D4791, 0xB319FB, 0xB31E51, 0xB6601E, 0xB6644E, 0xB669AF, 0xBC787A, 0xBF03F2, 0xBF0ABB))})
 SITES.update({"TugFull": (0x58F859, bytes.fromhex("D88610090000")), "TextScramble": (0xCB195C, bytes.fromhex("019ECC0E0000")),
               "TextScrambleLines": (0xCCD524, bytes.fromhex("396E0C7C02FF07")),
-              "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8"))})
+              "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8")),
+              "CutEaseSam": (0x8719B0, bytes.fromhex("D98780000000DCC8")),
+              "CutEaseWolf": (0x8B3E40, bytes.fromhex("D98780000000DCC8"))})
+SITES.update({"PadList": (0xDDA170, bytes.fromhex("8B15")), "PadList2": (0xDDA176, bytes.fromhex("A1")),   # padguard.inl
+              "PadList3": (0xDDA17B, bytes.fromhex("8B08568B7424086A008D1495"))})
 SITES["BladeWindowSt"] = (0x50AA23, bytes.fromhex("D986A4400000D8E1"))
 
 # Follow camera (camfollow.inl): FMUL dword [k], the tables are read from that file
@@ -155,6 +164,7 @@ def _time_steps():
 TIME_STEPS = _time_steps()
 assert len(TIME_STEPS) > 100
 RELOCATED.update({"TimeStep%d" % i: t for i, t in enumerate(TIME_STEPS)})
+RELOCATED["SamBuffer"] = (0x85DC23, 0x163B5E0, 0x25)   # moresteps.inl
 def _look_steps():
     import os, re
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "timesteps.inl"), encoding="utf-8").read()
@@ -169,7 +179,7 @@ def _int_counters():
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
     return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-5]), &", s)]
 INT_COUNTERS = _int_counters()
-assert len(INT_COUNTERS) == 46
+assert len(INT_COUNTERS) == 48
 SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E", b"\xFF\x8E", b"\x89\x83")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
@@ -180,7 +190,7 @@ def _ui_counters():
     return [(int(v, 16), bytes([int(a, 16), int(b, 16)]), int(o, 16)) for v, a, b, o in
             re.findall(r"\{ (0x00[0-9A-F]{6}), \{ (0x[0-9A-F]{2}), (0x[0-9A-F]{2}) \}, (0x[0-9A-F]+), &", s)]
 UI_COUNTERS = _ui_counters()
-assert len(UI_COUNTERS) == 32
+assert len(UI_COUNTERS) == 36
 # The options menu selection (row index, row gap) is stepped per press, not per frame: never a timer
 assert 0x9B854F not in [c[0] for c in UI_COUNTERS] and 0x9B8159 not in [t[0] for t in TIME_STEPS]
 SITES.update({"UiCounter%d" % i: (v, op + struct.pack("<I", o)) for i, (v, op, o) in enumerate(UI_COUNTERS)})
@@ -236,7 +246,9 @@ SITES.update({"GamePow%d" % i: (v, b"\xE8" + struct.pack("<i", 0xFDC1F0 - (v + 5
 SITES.update({"LockPitch": (0xDC4175, bytes.fromhex("D84C2414DEC2")), "BattlePoint": (0xDC6E46, bytes.fromhex("D9471CD94720")),
               "FreePoint": (0xDB3613, bytes.fromhex("D9411CD94120")), "HeightBlend": (0xDB2607, bytes.fromhex("D8AEC0070000")),
               "HeightBlend2": (0xDB37F7, bytes.fromhex("D8AEC0070000")), "AutoPitch": (0xDA4561, bytes.fromhex("D88EE0060000")),
-              "MotionCam": (0xDBD2A6, bytes.fromhex("D9E8D886F0000000"))})
+              "MotionCam": (0xDBD2A6, bytes.fromhex("D9E8D886F0000000")),
+              "MotionCamPlay": (0xDBD2B9, bytes.fromhex("D886F0000000")),
+              "WaitEqual": (0x70A3E7, bytes.fromhex("750C81A6A40E0000"))})
 # Tables of timers2.inl (section 44): constants, stubs with their original bytes, dice rolls
 def _more():
     import os, re
@@ -247,7 +259,7 @@ def _more():
     dice = [int(x, 16) for x in re.findall(r"0x([0-9A-F]{6})\b", t[t.index("VA_DICE[]"):])]
     return steps, stubs, dice
 MORE_STEPS, MORE_STUBS, DICE = _more()
-assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (508, 210, 1117)
+assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (521, 210, 1117)
 SITES.update({"DiceInt": (0xDDE2D0, bytes.fromhex("8B110FBF442408")), "DiceFloat": (0xDDE300, bytes.fromhex("518B01"))})
 # No code may be patched twice: ranges of all new sites against each other and against the older tables
 _R = sorted([(v, v + 6) for v, *_ in MORE_STEPS] + [(v, v + n) for v, n, *_ in MORE_STUBS] + [(v, v + 5) for v in DICE])
@@ -256,6 +268,8 @@ _OLD = sorted([(t[0], t[0] + 6) for t in TIME_STEPS] + [(v, v + 6) for v, _ in L
 assert not [(a, b) for a in _R for b in _OLD if a[0] < b[1] and b[0] < a[1]]
 # Steps per button press (the escape by mashing), steps that contain time already, and constants that are a dead zone too: never in a table
 assert not {0xB85332, 0x8C870D, 0xC0915F, 0xC09124, 0xC0CF95, 0x59192E, 0x591942, 0x591956, 0x5984E3, 0x65D3FC, 0x592447, 0x8BF6AB} & {v[0] for v in MORE_STEPS + MORE_STUBS}
+# A pause added once per shot (Raptor and copies) and hits counted (em0010 and copies): not per frame, never in a table
+assert not {0x78012B, 0x780146, 0x44A2EB, 0x44A306, 0x68560B, 0x685626, 0xB3B07B, 0x62716B, 0x7191FB} & ({v[0] for v in MORE_STEPS + MORE_STUBS} | {v for v, *_ in INT_COUNTERS})
 # Not a timer: 0x00DD2160 (0.2) is a share of this frame's camera movement
 assert 0xDD2160 not in [v for v, _ in LOOK_STEPS] + [v[0] for v in MORE_STEPS]
 # Blade Mode +0x30 and the options menu (sections 41 and 36)
@@ -298,7 +312,7 @@ def _move_hooks():   # MOVE_HOOKS (section 57) and the values of the constants
     return hooks, [(int(v, 16), float(x)) for v, x in re.findall(r"\{ 0x(01[0-9A-F]{6}), ([-0-9.e]+)f, k", t)] + [(0x16456A4, 90000.0)]
 MOVE_HOOKS, MOVE_VALUES = _move_hooks()
 assert len(MOVE_HOOKS) == 14 and all(len(b) >= 6 for _, b, _ in MOVE_HOOKS)
-assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (201, 146)
+assert (len(MOVE_SITES), len(MOVE_CONSTS)) == (222, 152)
 SITES.update({"MoveSpeed%d" % i: s for i, s in enumerate(MOVE_SITES)})
 SITES.update({"MoveSink%X" % v: (v, bytes.fromhex("DDD9D9EED91424")) for v in (0x4DB8DE, 0x6D6EDE, 0x7DDCDE)})
 SITES["MoveRotate"] = (0x8B2F5B, b"\xE8" + struct.pack("<i", 0x1436F2C - (0x8B2F5B + 5)))
@@ -469,7 +483,7 @@ try:
     got = read(pi.hProcess, GRAIN_SHADER[0] + delta, 5); want = b"\xBE" + struct.pack("<I", (GRAIN_SHADER[1] + delta) & 0xFFFFFFFF)
     print("GrainShader %s" % ("OK" if got == want else "MISMATCH")); ok &= got == want
     ok &= check_hud_aspect(pi.hProcess, delta)
-    for va in (0xDB8113, 0xDA8529):   # culling frustum: the per-frame FOV updates
+    for va in (0xDB8113, 0xDA8529, 0xA3C7B8):   # culling frustum: the per-frame FOV updates
         c = read(pi.hProcess, va + delta, 5)
         good = c[0] == 0xE8 and va + 5 + struct.unpack("<i", c[1:])[0] == 0xDE59F0
         print("Frustum  %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))

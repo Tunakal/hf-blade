@@ -167,6 +167,7 @@ extern "C" {
     float     g_qteDecay = 0.01f;   // 0.01 per 60 fps frame, scaled by the frame multiplier (and ease)
     float     g_viewerStep = 0.0872665f;   // menu model viewer turn per frame: 5 degrees per original frame
     int32_t   g_p610Skips = 0;      // InstallCrashGuards: P610 objects skipped because their part was gone
+    int32_t   g_padListFull = 0;    // padguard.inl: more than four game controllers
     int32_t   g_ticks60 = 1;        // whole 60 Hz ticks elapsed this frame (0/1 at 120 fps)
     int32_t   g_ticksDecay = 1;     // same, scaled by g_qteEase (mash-gauge decrement)
     int32_t   g_ticksSlow = 1;      // g_ticks60 above 60 fps, else 1 per frame as in vanilla (slow-mo counters)
@@ -860,6 +861,7 @@ static int CompareFloat(const void* a, const void* b)
     return x < y ? -1 : x > y ? 1 : 0;
 }
 
+static void LogDice();   // moresteps.inl
 static void LogFrameTimes()
 {
     const int n = g_ftCount;
@@ -892,6 +894,7 @@ static void Stats()
     Log("fps=%.1f hfr=%d mode=%d mult=%.3f scale=%.5f minMult=%.3f",
         frames / secs, g_hfrOn, *At<int>(VA_RATE_MODE), *At<float>(VA_FRAME_MULT), *At<float>(VA_MULT_SCALE), g_minMult);
     LogFrameTimes();
+    LogDice();
     frames = 0;
     windowStart = now;
 }
@@ -1134,6 +1137,21 @@ static void InstallInputRepeat()
     for (uintptr_t va : VA_MENU_HOLD) WriteCall(va, &MenuHoldCount, 5);
 }
 
+// Once per frame on the main thread: from LimiterHook, or with HighFrameRate=0 from PadPollHook (padinput.inl).
+static bool g_limiterOn = false;
+static void FrameTicks()
+{
+    WeaponSwitchTick();
+    CheatTick();
+    TracePads();
+    PadInputTick();
+    // InstallCrashGuards: say when the guard caught something (it would have been a crash)
+    static int32_t seen = 0;
+    if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
+    static bool told = false;
+    if (g_padListFull && !told) { told = true; Log("Crash guard: Windows lists more than four game controllers; the game got the first four."); }
+}
+
 extern "C" void __cdecl LimiterHook()
 {
     ++g_frameNo;
@@ -1149,16 +1167,9 @@ extern "C" void __cdecl LimiterHook()
         last = now;
         PhotoTick(dt);
     }
-    WeaponSwitchTick();
-    CheatTick();
-    TracePads();
-    PadInputTick();
+    FrameTicks();
     TraceState();
     TraceInput();
-    {   // InstallCrashGuards: say when the guard caught something (it would have been a crash)
-        static int32_t seen = 0;
-        if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
-    }
     UiDiagTick();
     UpdateFrameScalars();
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
@@ -1548,7 +1559,7 @@ static void InstallBladeWindows()
 
 // Blade Mode cut angle: the plane eases toward the stick by k = [EDI+0x80] per frame, and the smoothed stick length
 // [EDI+0x78] by k * k. Replaces FLD [EDI+0x80]; FMUL ST, ST: leaves the scaled k * k in ST0 and the scaled k in the field.
-static const uintptr_t VA_CUT_EASE = 0x00BB608D;
+static const uintptr_t VA_CUT_EASE[] = { 0x00BB608D, 0x008719B0, 0x008B3E40 };   // Raiden, Sam, Blade Wolf
 static const uint8_t   kCutEaseOrig[] = { 0xD9, 0x87, 0x80, 0x00, 0x00, 0x00, 0xDC, 0xC8 };
 extern "C" float __cdecl CutEase(float* k)
 {
@@ -1604,10 +1615,10 @@ static void InstallBlade(const char* ini)
     InstallArmstrongQte();
     InstallArmstrongCarry();
     InstallBladeWindows();
-    if (Matches("CutEase", VA_CUT_EASE, kCutEaseOrig, sizeof kCutEaseOrig)) {
-        WriteCall(VA_CUT_EASE, &CutEaseHook, sizeof kCutEaseOrig);
-        Log("Blade Mode: the cut angle follows the stick in real time.");
-    }
+    unsigned eases = 0;
+    for (uintptr_t va : VA_CUT_EASE)
+        if (Matches("CutEase", va, kCutEaseOrig, sizeof kCutEaseOrig)) { WriteCall(va, &CutEaseHook, sizeof kCutEaseOrig); ++eases; }
+    Log("Blade Mode: the cut angle follows the stick in real time (%u of %u characters).", eases, (unsigned)_countof(VA_CUT_EASE));
 
     unsigned drains = 0;
     for (uintptr_t va : VA_BLADE_DRAIN)
@@ -2399,10 +2410,18 @@ static const CorpseSite kCorpseSites[] = {
 };
 
 static void*   g_corpses[8];
+static void*   g_corpseOwner[8];     // [body+0x4F0] when it was kept: another one there = a new enemy at an old address
 static int     g_keepCorpses = 0, g_corpseCount = 0, g_corpseNewest = -1, g_logCorpses = 0;
 static void*   g_corpseReleased[32];
 static int     g_corpseRelCount = 0;
 static SRWLOCK g_corpseLock = SRWLOCK_INIT;
+// Bodies that a scene change took away never ask to vanish, so they stay in this list. When it is full, the oldest goes.
+static void CorpseReleased(void* obj)
+{
+    const int cap = int(_countof(g_corpseReleased));
+    if (g_corpseRelCount == cap) memmove(g_corpseReleased, g_corpseReleased + 1, --g_corpseRelCount * sizeof g_corpseReleased[0]);
+    g_corpseReleased[g_corpseRelCount++] = obj;
+}
 
 extern "C" {
     uintptr_t g_vanish0010 = 0, g_vanish0030 = 0;
@@ -2432,9 +2451,7 @@ static int ReleaseKeptBodies()
     AcquireSRWLockExclusive(&g_corpseLock);
     const int n = g_corpseCount;
     for (int k = 0; k < n; ++k) {
-        void* obj = g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)];
-        if (g_corpseRelCount == (int)_countof(g_corpseReleased)) --g_corpseRelCount;
-        g_corpseReleased[g_corpseRelCount++] = obj;
+        CorpseReleased(g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)]);
     }
     g_corpseCount = 0;
     ReleaseSRWLockExclusive(&g_corpseLock);
@@ -2463,22 +2480,31 @@ extern "C" int __cdecl CorpseKeep(uint8_t* obj, int site, int ebxValue)
 
     for (int i = 0; i < g_corpseRelCount; ++i)
         if (g_corpseReleased[i] == obj) {           // pushed out earlier: vanish now, forget it
-            g_corpseReleased[i] = g_corpseReleased[--g_corpseRelCount];
+            memmove(g_corpseReleased + i, g_corpseReleased + i + 1, (--g_corpseRelCount - i) * sizeof g_corpseReleased[0]);   // in order
             return 0;
         }
     bool kept = false;
-    for (int k = 0; k < g_corpseCount && !kept; ++k)
-        kept = g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)] == obj;
+    void* const owner = *reinterpret_cast<void**>(obj + 0x4F0);
+    for (int k = 0; k < g_corpseCount && !kept; ++k) {
+        const int at = (g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses);
+        if (g_corpses[at] != obj) continue;
+        kept = true;
+        if (g_corpseOwner[at] != owner) {           // the old body went with its scene; this one has to leave the fight as well
+            g_corpseOwner[at] = owner;
+            if (g_logCorpses) Log("corpse: %p is a new enemy at an old address", obj);
+            if (cs.kind == 0) CorpseUnregister(obj);
+        }
+    }
     if (!kept) {
         if (g_corpseCount == g_keepCorpses) {       // release the oldest
             void* old = g_corpses[(g_corpseNewest - (g_corpseCount - 1) + _countof(g_corpses)) % _countof(g_corpses)];
             --g_corpseCount;
-            if (g_corpseRelCount == (int)_countof(g_corpseReleased)) --g_corpseRelCount;
-            g_corpseReleased[g_corpseRelCount++] = old;
+            CorpseReleased(old);
             if (g_logCorpses) Log("corpse: release %p", old);
         }
         g_corpseNewest = (g_corpseNewest + 1) % _countof(g_corpses);
         g_corpses[g_corpseNewest] = obj;
+        g_corpseOwner[g_corpseNewest] = owner;
         ++g_corpseCount;
         if (g_logCorpses) Log("corpse: keep %p (%s, site %d)", obj, cs.kind == 0 ? "Em0010" : "Em0030", site);
         if (cs.kind == 0) CorpseUnregister(obj);
@@ -2756,6 +2782,7 @@ static void InstallCrashGuards()
 #include "viewfrustum.inl"
 #include "widelayers.inl"
 #include "padinput.inl"
+#include "padguard.inl"
 #include "eyeadapt.inl"
 #include "framecounter.inl"
 #include "inputwindow.inl"
@@ -2853,6 +2880,7 @@ static void Install()
     InstallCorpses(ini);
     InstallGekko(ini);
     InstallCrashGuards();
+    InstallPadGuard();
     InstallPhysSleep();
     InstallInputRepeat();
     InstallPhotoMode(ini);
@@ -2894,6 +2922,7 @@ static void Install()
     WriteJmp(VA_CLAMP_SITE, &ClampHook, sizeof kClampOrig);
     WriteJmp(VA_FIXED_SITE, &FixedHook, sizeof kFixedOrig);
     WriteJmp(VA_LIMITER, &LimiterHook, sizeof kLimiterOrig);
+    g_limiterOn = true;
     if (GetPrivateProfileIntA("General", "PreciseFrameTime", 1, ini) &&
         Matches("FrameDelta", VA_FRAME_DELTA, kFrameDeltaOrig, sizeof kFrameDeltaOrig)) {
         g_frameDeltaResume = VA_FRAME_DELTA_RESUME + g_delta;

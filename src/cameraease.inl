@@ -76,6 +76,15 @@ extern "C" __declspec(naked) void MotionCamHook()
         ret
     }
 }
+// The same time while the animation plays (kill from above): + its speed, once per frame. "FADD [ESI+0xF0]", ST0 = the speed
+extern "C" __declspec(naked) void MotionCamPlayHook()
+{
+    __asm {
+        fmul  dword ptr [g_camScale]
+        fadd  dword ptr [esi + 0xF0]
+        ret
+    }
+}
 static const struct { const char* name; uintptr_t va; uint8_t len, orig[8]; void (*stub)(); } CAMERA_SITES[] = {
     { "LockPitch", 0x00DC4175, 6, { 0xD8, 0x4C, 0x24, 0x14, 0xDE, 0xC2 }, &LockPitchHook },
     { "BattlePoint", 0x00DC6E46, 6, { 0xD9, 0x47, 0x1C, 0xD9, 0x47, 0x20 }, &BattlePointHook },
@@ -84,6 +93,7 @@ static const struct { const char* name; uintptr_t va; uint8_t len, orig[8]; void
     { "HeightBlend2", 0x00DB37F7, 6, { 0xD8, 0xAE, 0xC0, 0x07, 0x00, 0x00 }, &HeightBlendHook },
     { "AutoPitch", 0x00DA4561, 6, { 0xD8, 0x8E, 0xE0, 0x06, 0x00, 0x00 }, &AutoPitchHook },
     { "MotionCam", 0x00DBD2A6, 8, { 0xD9, 0xE8, 0xD8, 0x86, 0xF0, 0x00, 0x00, 0x00 }, &MotionCamHook },
+    { "MotionCamPlay", 0x00DBD2B9, 6, { 0xD8, 0x86, 0xF0, 0x00, 0x00, 0x00 }, &MotionCamPlayHook },
 };
 // The constant shares of these cameras are in timesteps.inl (section 46).
 

@@ -201,6 +201,7 @@ static void __cdecl PadPollHook()
     if (g_pad.rumbleFix)
         for (int i = 0; i < 4; ++i)
             if (before[i] > 0) *left[i] = before[i] > g_ticksSlow ? before[i] - g_ticksSlow : 0;
+    if (!g_limiterOn) { ++g_frameNo; FrameTicks(); }   // HighFrameRate=0: nothing else runs once per frame
 }
 
 // ---- adaptive triggers ------------------------------------------------------------------------------------------------
@@ -294,7 +295,7 @@ static void InstallPadInput(const char* ini)
     const uint8_t* call = At<uint8_t>(VA_PAD_POLL_CALL);
     if (call[0] != 0xE8 || VA_PAD_POLL_CALL + 5 + *reinterpret_cast<const int32_t*>(call + 1) != VA_PAD_POLL)
         Log("Signature mismatch at PadPoll. Rumble length is not corrected.");
-    else if (g_pad.rumbleFix) { WriteCall(VA_PAD_POLL_CALL, &PadPollHook, 5); Log("Rumble: lasts as long as at 60 fps."); }
+    else { WriteCall(VA_PAD_POLL_CALL, &PadPollHook, 5); if (g_pad.rumbleFix) Log("Rumble: lasts as long as at 60 fps."); }
 
     static const struct { uintptr_t thunk, slot; } kThunks[] = { { VA_XI_THUNK_CAPS, VA_XI_CAPS }, { VA_XI_THUNK_GET, VA_XI_GET }, { VA_XI_THUNK_SET, VA_XI_SET } };
     for (const auto& t : kThunks) {

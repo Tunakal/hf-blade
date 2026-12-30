@@ -4,6 +4,8 @@
 // Run: build\test_moresteps.exe "path of METAL GEAR RISING REVENGEANCE.exe"
 #include <windows.h>
 #include <intrin.h>
+#include <atomic>
+#include <thread>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -140,6 +142,42 @@ static float RollFloat()
     return v;
 }
 static int (*volatile g_rollOnce)(uint32_t) = RollOnce;
+static int RollEdi(uint32_t object, uint32_t other)
+{
+    int v;
+    __asm {
+        push  esi
+        push  edi
+        mov   esi, other
+        mov   edi, object
+        push  999
+        push  0
+        lea   ecx, g_gen
+        call  DiceIntEdi
+        pop   edi
+        pop   esi
+        mov   v, eax
+    }
+    return int16_t(v);
+}
+static int RollEbx(uint32_t object, uint32_t other)
+{
+    int v;
+    __asm {
+        push  esi
+        push  ebx
+        mov   esi, other
+        mov   ebx, object
+        push  999
+        push  0
+        lea   ecx, g_gen
+        call  DiceIntEbx
+        pop   ebx
+        pop   esi
+        mov   v, eax
+    }
+    return int16_t(v);
+}
 static void Put(const uint8_t* bytes, size_t n) { memcpy(g_slot, bytes, n); g_slot[n] = 0xC3; g_code = g_slot; }
 static void PutCall(const uint8_t* stub, size_t n)
 {
@@ -299,7 +337,75 @@ int main(int argc, char** argv)
         const auto more = roll(1, 6); (void)more;
         if (a != b || b == c) { ++bad; printf("FAIL dice repeat\n"); }
         g_ticksSlow = 1; UpdateMoreSteps(); if (roll(1, 5) == a) { ++bad; printf("FAIL dice new tick\n"); }
+        // As in the game: the objects are shared out to other threads than the one that counts the frames, differently in every frame.
+        // Per object and 60 Hz tick a 5% roll must succeed in 5% of the ticks at 240 fps too (18.5% without the fix)
+        for (int fast = 0; fast < 2; ++fast) {
+            enum { kThreads = 4, kObjects = 12, kTicks = 20000 };
+            g_camScale = fast ? 0.25f : 1.0f;
+            const int frames = fast ? kTicks * 4 : kTicks;
+            std::atomic<int> frame{ 0 }, next{ kObjects }, done{ 0 };
+            static bool won[kObjects]; long wins = 0;
+            const uint32_t repeats = g_diceRepeats;
+            std::vector<std::thread> pool;
+            for (int t = 0; t < kThreads; ++t) pool.emplace_back([&] {
+                for (int f = 1; f <= frames; ++f) {
+                    while (frame.load() < f) YieldProcessor();
+                    for (int o; (o = next.fetch_add(1)) < kObjects;) if (g_rollOnce(0x5000 + o * 0x40) < 50) won[o] = true;
+                    done.fetch_add(1);
+                }
+            });
+            for (int f = 1; f <= frames; ++f) {
+                const bool tick = !fast || f % 4 == 1;
+                if (tick) for (bool& w : won) { wins += w; w = false; }
+                g_ticksSlow = tick; UpdateMoreSteps();
+                done = 0; next = 0; frame = f;
+                while (done.load() < kThreads) YieldProcessor();
+            }
+            for (auto& t : pool) t.join();
+            for (bool& w : won) { wins += w; w = false; }
+            const double share = double(wins) / (double(kTicks) * kObjects);
+            printf("four threads, 12 objects, %s: 5%% roll succeeds in %.2f%% of the ticks, %u repeats\n", fast ? "240 fps" : "60 fps", share * 100, g_diceRepeats - repeats);
+            if (fabs(share - 0.05) > 0.004 || (fast && g_diceRepeats - repeats != 3u * kTicks * kObjects)) { ++bad; printf("FAIL dice on other threads\n"); }
+        }
+        // Sites that keep the object in EDI or EBX, and a loop counter or a constant in ESI
+        g_camScale = 0.25f;
+        for (auto* f : { &RollEdi, &RollEbx }) {
+            int same = 0, shared = 0;
+            for (int i = 0; i < 200; ++i) {
+                g_ticksSlow = 1; UpdateMoreSteps(); const int a = f(0x7000, 1), b = f(0x7040, 1);
+                g_ticksSlow = 0; UpdateMoreSteps(); same += f(0x7040, 2) == b && f(0x7000, 3) == a; shared += a == b;
+            }
+            if (same != 200 || shared > 5) { ++bad; printf("FAIL dice object register: %d of 200 repeat, %d shared\n", same, shared); }
+        }
+        g_ticksSlow = 1;
+        for (uint32_t va : VA_DICE_EDI) if (!DiceIn(VA_DICE, va)) { ++bad; printf("FAIL %08X is not in VA_DICE\n", va); }
+        for (uint32_t va : VA_DICE_EBX) if (!DiceIn(VA_DICE, va) || DiceIn(VA_DICE_EDI, va)) { ++bad; printf("FAIL %08X is not in VA_DICE\n", va); }
+        for (uint32_t va : VA_DICE_NOT) if (!DiceIn(VA_DICE, va)) { ++bad; printf("FAIL %08X is not in VA_DICE\n", va); }
+        for (uint32_t va : VA_DICE_EBX) { const uint8_t* p = At<uint8_t>(va); int32_t rel; memcpy(&rel, p + 1, 4); if (p[0] != 0xE8 || va + 5 + rel != VA_DICE_INT) { ++bad; printf("FAIL %08X rolls a float\n", va); } }
         for (int i = 0; i < 2; ++i) { const float v = RollFloat(); if (!(v >= 1 && v <= 2)) { ++bad; printf("FAIL float roll %f\n", v); } }
+    }
+    // Sam's stored press: 10 frames of 60 Hz, then exactly 0, also with a step that never meets 0 by itself
+    for (float m : { 1.0f, 2.0f, 1.994f, 0.5f, 0.4137f, 0.2512f }) {
+        g_camScale = m;
+        float v = 10; int frames = 0;
+        while (v != 0 && frames < 1000) { float r; __asm { fld v __asm call SamBufferHook __asm fstp r } v = r; ++frames; }
+        if (fabsf(frames * m - 10) > m + 1e-3f) { ++bad; printf("FAIL Sam's stored press: step %.4f, %d frames\n", m, frames); }
+    }
+    // The waiting soldier (0x70A3D5), run from the game's own code with our counter: must end for even and odd limits at 30 fps too
+    {
+        const uint8_t* stub = nullptr; for (const auto& s : STUB_SITES) if (s.va == 0x70A3D5) stub = code + s.stub;
+        uint8_t* p = At<uint8_t>(0x70A3D5); const int32_t rel = int32_t(stub - (p + 5));
+        if (memcmp(At<uint8_t>(VA_WAIT_EQUAL), kWaitEqualOrig, sizeof kWaitEqualOrig)) { ++bad; printf("FAIL the soldier's wait is not there\n"); }
+        p[0] = 0xE8; memcpy(p + 1, &rel, 4); p[5] = 0x90; *At<uint8_t>(VA_WAIT_EQUAL) = 0x7C;
+        const uint8_t in[] = { 0x56, 0x57, 0xBF, 1, 0, 0, 0, 0xE9 };   // PUSH ESI; PUSH EDI; MOV EDI, 1; JMP there. It pops both and returns
+        memcpy(g_slot, in, sizeof in); const int32_t to = int32_t(p - (g_slot + 12)); memcpy(g_slot + 8, &to, 4); g_code = g_slot;
+        for (int ticks : { 1, 2 }) for (int limit = 57; limit < 63; ++limit) {
+            Fresh(); uint8_t* o = reinterpret_cast<uint8_t*>(uintptr_t(g_r.esi)); const Regs r0 = g_r;
+            *reinterpret_cast<int*>(o + 0x1B80) = limit; *reinterpret_cast<int*>(o + 0x1B84) = 1; g_ticksSlow = ticks;
+            int frames = 0; do { g_r = r0; RunCode(); ++frames; } while (g_r.eax && frames < 500);
+            if (abs(frames * ticks - limit) > 2) { ++bad; printf("FAIL waiting soldier: %d ticks a frame, limit %d, %d frames\n", ticks, limit, frames); }
+        }
+        g_ticksSlow = 1;
     }
     printf(bad ? "%d failures\n" : "more steps: PASS\n", bad);
     return bad != 0;

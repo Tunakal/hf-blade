@@ -41,6 +41,7 @@
 #define IDC_L_SSFACTOR 1051
 #define IDC_SSFACTOR   1052
 #define IDC_CH_HEALTH  1053
+#define IDC_CH_NODAMAGE 1095
 #define IDC_CH_FUEL    1054
 #define IDC_CH_ITEMS   1055
 #define IDC_PSICONS    1056

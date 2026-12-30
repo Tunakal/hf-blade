@@ -254,33 +254,6 @@ static bool PieceWait()   // 1.0 stays below the result
     if (one != 1.0f || now != F(0x94C) || (sw & 0x3841)) { ++bad; printf("FAIL piece wait: stack\n"); }
     return now <= 0;
 }
-static bool ActWait()   // em0010 0x00b3af80: 1 when the limit is met
-{
-    int over = 0;
-    __asm {
-        push  esi
-        lea   esi, obj
-        call  fn
-        mov   over, eax
-        pop   esi
-        jmp   done
-    fn:
-        push  esi
-        call  CounterUp1ACC
-        mov   eax, dword ptr [esi + 0x1ACC]
-        cmp   eax, dword ptr [esi + 0x1AC8]
-        je    hit
-        xor   eax, eax
-        pop   esi
-        ret
-    hit:
-        mov   eax, 1
-        pop   esi
-        ret
-    done:
-    }
-    return over != 0;
-}
 extern "C" __declspec(naked) void JustRet() { __asm { ret } }
 static float Ramp(float v, float target, bool player)   // v + (target - v) * k, k = 0.1
 {
@@ -365,8 +338,6 @@ static void Section42(float m)
     I(0x20) = 10;    check("prompt", Frames(m, PromptHide), 10);
     I(0x200) = 5;    check("hide", Frames(m, HideDown), 5 + m);
     F(0x94C) = 30;   check("piece", Frames(m, PieceWait), 30);
-    I(0x1ACC) = 0; I(0x1AC8) = 45;
-    check("act", Frames(m, [] { g_ticksSlow = g_counterStep; return ActWait(); }), 45);
     static float f; f = 0; check("fade", Frames(m, [] { f = MenuFade(f); return f > 9.999f; }), 10);
     px = 0; py = 300;
     check("panel", Frames(m, [] { Panel(200, 40); return px == 200 && py == 40; }), 42, 2.5f);

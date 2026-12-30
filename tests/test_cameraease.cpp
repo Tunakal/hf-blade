@@ -187,6 +187,7 @@ int main()
         Check("share 1.5", 1.5, m, Pow(1.5f, m), pow(1.5, m), 1e-6);
         F(0x7C0) = 120; Check("height blend", m, 0, One(&HeightBlendHook, 1), 120 - m, 1e-4);
         F(0xF0) = 10; Check("animation time", m, 0, Motion(), 10 + m, 1e-5);
+        Check("animation time, playing", m, 0, One(&MotionCamPlayHook, 1.5f), 10 + 1.5 * m, 1e-5);
     }
     // Slow motion s: the same as the game at 60 fps, where the step is s
     for (float m : { 0.5f, 0.4f, 0.25f, 1.0f / 6 }) for (float s : { 1.0f, 0.3f, 0.05f }) for (float k : { 0.02f, 0.08f, 0.3f, 0.6f }) {

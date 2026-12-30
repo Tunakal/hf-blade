@@ -33,6 +33,7 @@ static float Run(const uint8_t* stub, uint8_t base, float a, int depthChange)
     uint16_t status;
     uint8_t* o = object; uint8_t* no = other;
     uint8_t *vEsi = base == 6 ? o : no, *vEdi = base == 7 ? o : no, *vEax = base == 0 ? o : no, *vEbx = base == 3 ? o : no;
+    uint8_t* vEcx = base == 1 ? o : reinterpret_cast<uint8_t*>(0x11111111);
     static const uint8_t* target; static uint32_t after;
     target = stub;
     __asm {
@@ -42,7 +43,7 @@ static float Run(const uint8_t* stub, uint8_t base, float a, int depthChange)
         fninit
         fld  marker
         fld  a
-        mov  ecx, 11111111h
+        mov  ecx, vEcx
         mov  edx, 22222222h
         mov  ebx, vEbx
         mov  eax, vEax
@@ -72,7 +73,7 @@ static float Run(const uint8_t* stub, uint8_t base, float a, int depthChange)
     const int depth = (8 - ((status >> 11) & 7)) & 7;
     g_under = below;
     const float under = depthChange < 0 ? top : depthChange ? below2 : below;
-    if (f0 != f1 || (status & 0x41) || depth != 2 + depthChange || under != marker || r[0] != uint32_t(vEax) || r[1] != 0x11111111 || r[2] != 0x22222222
+    if (f0 != f1 || (status & 0x41) || depth != 2 + depthChange || under != marker || r[0] != uint32_t(vEax) || r[1] != uint32_t(vEcx) || r[2] != 0x22222222
         || r[3] != uint32_t(vEsi) || r[4] != uint32_t(vEdi) || after != uint32_t(vEbx)) { ++bad; printf("FAIL state after the stub: depth %d status %04X\n", depth, status); }
     return top;
 }
@@ -175,6 +176,7 @@ int main()
             else if (reg == 1) { plain = double(a) * v; want = plain * k; }
             else if (reg == 6) { plain = double(a) / v; want = plain * k; }
             else if (reg == 4) { plain = double(a) - v; want = s.how == kMoveSub ? a - double(v) * k : (double(a) - v) * k; }
+            else if (reg == 5) { plain = double(v) - a; want = s.how == kMoveBefore ? v - a * double(k) : (double(v) - a) * k; }
             else { plain = double(a) + v; want = s.how == kMoveAdd ? a + double(v) * k : a * double(k) + v; }
             Check("value", unsigned(s.va), top, want, 2e-6 * (1 + fabs(want)));
             if (m == 1.0f) Check("60 fps", unsigned(s.va), top, float(plain), 1e-7);

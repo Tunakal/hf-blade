@@ -233,6 +233,7 @@ static const Tip kTips[] = {
     { IDC_SUPERSAMPLE, 0, L_DESC_SUPERSAMPLE },
     { IDC_SSFACTOR, IDC_L_SSFACTOR, L_DESC_SSFACTOR },
     { IDC_CH_HEALTH, 0, L_DESC_CH_HEALTH },
+    { IDC_CH_NODAMAGE, 0, L_DESC_CH_NODAMAGE },
     { IDC_CH_FUEL, 0, L_DESC_CH_FUEL },
     { IDC_CH_ITEMS, 0, L_DESC_CH_ITEMS },
     { IDC_DUALSENSE, 0, L_DESC_DUALSENSE },
@@ -487,6 +488,7 @@ static void BuildLayout(HWND dlg)
     g_cy = top;
     BeginCard(PG_CHEAT, g_cheatsTitle);
     RowToggle(dlg, dc, IDC_CH_HEALTH);
+    RowToggle(dlg, dc, IDC_CH_NODAMAGE);
     RowToggle(dlg, dc, IDC_CH_FUEL);
     RowToggle(dlg, dc, IDC_CH_ITEMS);
     EndCard();
@@ -713,7 +715,7 @@ static void PaintSummary(HWND dlg, HDC dc, Graphics& g)
     }
     const bool weapon = GetToggle(dlg, IDC_WEAPONSW), photo = GetToggle(dlg, IDC_PHOTO);
     if (g_photoKey >= 0x70 && g_photoKey <= 0x87) swprintf_s(key, L"F%d", g_photoKey - 0x6F); else swprintf_s(key, L"Key 0x%02X", g_photoKey);
-    const bool cheats = GetToggle(dlg, IDC_CH_HEALTH) || GetToggle(dlg, IDC_CH_FUEL) || GetToggle(dlg, IDC_CH_ITEMS);
+    const bool cheats = GetToggle(dlg, IDC_CH_HEALTH) || GetToggle(dlg, IDC_CH_NODAMAGE) || GetToggle(dlg, IDC_CH_FUEL) || GetToggle(dlg, IDC_CH_ITEMS);
     const wchar_t* caps[5] = { T(L_SUM_FPS), T(L_SUM_RENDER), T(L_SUM_WEAPON), T(L_SUM_PHOTO_KEY), T(L_SUM_CHEATS) };
     const wchar_t* vals[5] = { fps, size, weapon ? T(L_OPT_ON) : T(L_OPT_OFF), photo ? key : T(L_OPT_OFF), cheats ? T(L_OPT_ON) : T(L_OPT_OFF) };
     const COLORREF cols[5] = { kText, kText, weapon ? kText : kMuted, photo ? kText : kMuted, cheats ? kWarn : kMuted };
@@ -1154,7 +1156,7 @@ static void ApplyWindowTheme(HWND dlg)
     DwmSetWindowAttribute(dlg, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
 }
 
-static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_SKIPLOGOS || id == IDC_SKIPEYE || id == IDC_SKIPCRED || id == IDC_VERTPLUS || id == IDC_GRAIN || id == IDC_RIPPERGLOW || id == IDC_BLADEGLOW || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_DUALSENSE || id == IDC_TRIGGERS || id == IDC_HAPTICS || id == IDC_CH_HEALTH || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
+static bool IsToggle(int id) { return id == IDC_HFR || id == IDC_VSYNC || id == IDC_HUDASPECT || id == IDC_QTE || id == IDC_BLADE || id == IDC_SKIPLOGOS || id == IDC_SKIPEYE || id == IDC_SKIPCRED || id == IDC_VERTPLUS || id == IDC_GRAIN || id == IDC_RIPPERGLOW || id == IDC_BLADEGLOW || id == IDC_SUPERSAMPLE || id == IDC_PSICONS || id == IDC_DUALSENSE || id == IDC_TRIGGERS || id == IDC_HAPTICS || id == IDC_CH_HEALTH || id == IDC_CH_NODAMAGE || id == IDC_CH_FUEL || id == IDC_CH_ITEMS || id == IDC_PHOTO || id == IDC_WEAPONSW || id == IDC_SOUND; }
 static bool IsCombo(int id) { for (int c : kComboIds) if (c == id) return true; return false; }
 static void SetToggle(HWND dlg, int id, bool on)
 {
@@ -1669,18 +1671,34 @@ static void UpdateEaseLabel(HWND dlg)
     SetDlgItemTextW(dlg, IDC_EASEVAL, buf);
 }
 
+static const struct { int w, h; const wchar_t* tag; } kResPresets[] = {
+    { 1920, 1200, L"16:10" }, { 2560, 1600, L"16:10" }, { 2560, 1440, L"16:9" }, { 3840, 2160, L"16:9" },
+    { 2560, 1080, L"21:9" }, { 3440, 1440, L"21:9" }, { 3840, 1600, L"21:9" }, { 5120, 1440, L"32:9" } };
+
+// Supersampling, DLDSR factors: 1.78x pixels = 4/3 per side in steps of 8, 2.25x = 3/2.
+static int Enlarge(int v, int factor) { return factor == 178 ? (v * 4 / 3 + 4) / 8 * 8 : v * 3 / 2; }
+
+// The way back, from the enlarged size in the ini to the base size. The steps of 8 lose a few pixels, so a size of the list is looked for first.
+static void BaseRes(int& w, int& h, int factor)
+{
+    const auto is = [&](int bw, int bh) { return Enlarge(bw, factor) == w && Enlarge(bh, factor) == h; };
+    for (const auto& pr : kResPresets) if (is(pr.w, pr.h)) { w = pr.w; h = pr.h; return; }
+    const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    if (is(sw, sh)) { w = sw; h = sh; return; }
+    const int num = factor == 178 ? 3 : 2, den = factor == 178 ? 4 : 3;
+    w = (w * num + den / 2) / den;
+    h = (h * num + den / 2) / den;
+}
+
 // The render-size list: presets, the user's own screen (tagged), and a custom entry if `want` is neither.
 static void FillResCombo(HWND res, int want)
 {
     wchar_t buf[160];
     SendMessageW(res, CB_RESETCONTENT, 0, 0);
     const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
-    struct { int w, h; const wchar_t* tag; } presets[] = {
-        { 1920, 1200, L"16:10" }, { 2560, 1600, L"16:10" }, { 2560, 1440, L"16:9" }, { 3840, 2160, L"16:9" },
-        { 2560, 1080, L"21:9" }, { 3440, 1440, L"21:9" }, { 3840, 1600, L"21:9" }, { 5120, 1440, L"32:9" } };
     AddItem(res, T(L_OPT_RES_OFF), 0);
     bool screenListed = false;
-    for (auto& pr : presets) {
+    for (const auto& pr : kResPresets) {
         const bool mine = pr.w == sw && pr.h == sh;
         screenListed |= mine;
         if (mine) swprintf_s(buf, L"%d x %d  \x00B7 %s  \x2190 %s", pr.w, pr.h, pr.tag, T(L_OPT_YOURS));
@@ -1812,6 +1830,7 @@ static void Load(HWND dlg)
             g_resW = usable ? aw : 1920;
             g_resH = usable ? ah : 0;
         }
+        if (g_resH > 0 && g_resW <= 0) g_resW = 1920;   // only the height is set: the mod takes this width too
         // Supersampling stores the enlarged size in Width/Height; the list shows the base size.
         g_ssOn = ReadInt(L"Display", L"Supersample", 0) != 0;
         g_ssFactor = ReadInt(L"Display", L"SupersampleFactor", 225) == 178 ? 178 : 225;
@@ -1821,9 +1840,7 @@ static void Load(HWND dlg)
             else if (g_resW == (sw0 * 4 / 3 + 4) / 8 * 8 && g_resH == (sh0 * 4 / 3 + 4) / 8 * 8) { g_ssOn = true; g_ssFactor = 178; }
         }
         if (g_ssOn && g_resH) {
-            const int num = g_ssFactor == 178 ? 3 : 2, den = g_ssFactor == 178 ? 4 : 3;   // inverse of 4/3, 3/2
-            g_resW = (g_resW * num + den / 2) / den;
-            g_resH = (g_resH * num + den / 2) / den;
+            BaseRes(g_resW, g_resH, g_ssFactor);
             if (g_resW == 1920 && g_resH == 1080) g_resH = 0;   // supersampled game default
         }
     }
@@ -1837,6 +1854,7 @@ static void Load(HWND dlg)
     SetToggle(dlg, IDC_TRIGGERS, ReadInt(L"Controller", L"AdaptiveTriggers", cfg::kAdaptiveTriggers) != 0);
     SetToggle(dlg, IDC_HAPTICS, ReadInt(L"Controller", L"Haptics", cfg::kHaptics) != 0);
     SetToggle(dlg, IDC_CH_HEALTH, ReadInt(L"Cheats", L"InfiniteHealth", 0) != 0);
+    SetToggle(dlg, IDC_CH_NODAMAGE, ReadInt(L"Cheats", L"NoDamage", 0) != 0);
     SetToggle(dlg, IDC_CH_FUEL, ReadInt(L"Cheats", L"InfiniteFuelCells", 0) != 0);
     SetToggle(dlg, IDC_CH_ITEMS, ReadInt(L"Cheats", L"InfiniteRepairItems", 0) != 0);
     SetToggle(dlg, IDC_PHOTO, ReadInt(L"PhotoMode", L"Enabled", cfg::kPhotoMode) != 0);
@@ -1893,6 +1911,7 @@ static bool Save(HWND dlg)
     WriteInt(L"Launcher", L"Theme", SelectedValue(GetDlgItem(dlg, IDC_THEME)));
     if (!WritePrivateProfileStringW(L"Launcher", L"Language", g_langAuto ? L"auto" : kLangs[g_lang].code, g_ini)) g_writeFailed = true;
     WriteInt(L"Cheats", L"InfiniteHealth", GetToggle(dlg, IDC_CH_HEALTH));
+    WriteInt(L"Cheats", L"NoDamage", GetToggle(dlg, IDC_CH_NODAMAGE));
     WriteInt(L"Cheats", L"InfiniteFuelCells", GetToggle(dlg, IDC_CH_FUEL));
     WriteInt(L"Cheats", L"InfiniteRepairItems", GetToggle(dlg, IDC_CH_ITEMS));
     if (!g_writeFailed) return true;
@@ -2097,8 +2116,9 @@ static void EffectiveRes(HWND dlg, int& w, int& h)
     h = res & 0xFFFF;
     if (!GetToggle(dlg, IDC_SUPERSAMPLE)) return;
     if (!h) h = 1080;
-    if (SelectedValue(GetDlgItem(dlg, IDC_SSFACTOR)) == 178) { w = (w * 4 / 3 + 4) / 8 * 8; h = (h * 4 / 3 + 4) / 8 * 8; }
-    else { w = w * 3 / 2; h = h * 3 / 2; }
+    const int factor = SelectedValue(GetDlgItem(dlg, IDC_SSFACTOR));
+    w = Enlarge(w, factor);
+    h = Enlarge(h, factor);
 }
 
 // Short description of the chosen shape under the render-size combo.
@@ -2180,7 +2200,7 @@ static void ApplyControlTexts(HWND dlg)
         { IDC_GRAIN, L_TOGGLE_GRAIN }, { IDC_RIPPERGLOW, L_TOGGLE_RIPPERGLOW }, { IDC_BLADEGLOW, L_TOGGLE_BLADEGLOW },
         { IDC_DUALSENSE, L_TOGGLE_DUALSENSE }, { IDC_TRIGGERS, L_TOGGLE_TRIGGERS }, { IDC_HAPTICS, L_TOGGLE_HAPTICS }, { IDC_L_HAPSTR, L_LABEL_HAPSTR },
         { IDC_PSICONS, L_TOGGLE_PSICONS }, { IDC_WEAPONSW, L_TOGGLE_WEAPONSW }, { IDC_PHOTO, L_TOGGLE_PHOTO },
-        { IDC_CH_HEALTH, L_TOGGLE_CH_HEALTH }, { IDC_CH_FUEL, L_TOGGLE_CH_FUEL }, { IDC_CH_ITEMS, L_TOGGLE_CH_ITEMS },
+        { IDC_CH_HEALTH, L_TOGGLE_CH_HEALTH }, { IDC_CH_NODAMAGE, L_TOGGLE_CH_NODAMAGE }, { IDC_CH_FUEL, L_TOGGLE_CH_FUEL }, { IDC_CH_ITEMS, L_TOGGLE_CH_ITEMS },
         { IDC_SOUND, L_TOGGLE_SOUND }, { IDC_SAVE, L_BTN_SAVE }, { IDC_LOGREFRESH, L_BTN_REFRESH },
         { IDC_LOGFOLDER, L_BTN_OPEN_FOLDER }, { IDC_RESNOTE, L_NOTE_RES },
     };
@@ -2628,7 +2648,7 @@ static void RunLangCheck(HWND dlg)
     HGDIOBJ oldBmp = SelectObject(mem, bmp);
     const int barTop = client.bottom - S(kBarH);
     static const int kToggles[] = { IDC_HFR, IDC_VSYNC, IDC_QTE, IDC_BLADE, IDC_SKIPLOGOS, IDC_SKIPEYE, IDC_SKIPCRED, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_HUDASPECT, IDC_GRAIN, IDC_RIPPERGLOW, IDC_BLADEGLOW,
-                                    IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
+                                    IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_PSICONS, IDC_WEAPONSW, IDC_PHOTO, IDC_CH_HEALTH, IDC_CH_NODAMAGE, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_SOUND };
     static const struct { int label, combo; } kPairs[] = {
         { IDC_L_FPS, IDC_FPS }, { IDC_L_MENU, IDC_MENUFPS }, { IDC_L_PIECES, IDC_KEEPCUTS }, { IDC_L_BODIES, IDC_KEEPBODIES },
         { IDC_L_RES, IDC_RES }, { IDC_L_SSFACTOR, IDC_SSFACTOR }, { IDC_L_SHAKE, IDC_SHAKE }, { IDC_L_BLOOD, IDC_BLOOD }, { IDC_L_THEME, IDC_THEME },
@@ -2779,7 +2799,7 @@ static INT_PTR CALLBACK DlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         g_valueFont = MakeFont(18, FW_SEMIBOLD, L"Segoe UI");
         g_playFont = MakeFont(14, FW_BOLD, L"Segoe UI");
         g_monoFont = MakeFont(9, FW_NORMAL, L"Consolas");
-        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_SKIPLOGOS, IDC_SKIPEYE, IDC_SKIPCRED, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_GRAIN, IDC_RIPPERGLOW, IDC_BLADEGLOW, IDC_PSICONS, IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_CH_HEALTH, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE, IDC_LANGBTN,
+        const int owner[] = { IDC_HFR, IDC_VSYNC, IDC_HUDASPECT, IDC_QTE, IDC_BLADE, IDC_SKIPLOGOS, IDC_SKIPEYE, IDC_SKIPCRED, IDC_VERTPLUS, IDC_SUPERSAMPLE, IDC_GRAIN, IDC_RIPPERGLOW, IDC_BLADEGLOW, IDC_PSICONS, IDC_DUALSENSE, IDC_TRIGGERS, IDC_HAPTICS, IDC_CH_HEALTH, IDC_CH_NODAMAGE, IDC_CH_FUEL, IDC_CH_ITEMS, IDC_PLAY, IDC_PLAYBIG, IDC_SAVE, IDC_XMIN, IDC_XCLOSE, IDC_PREVIEW, IDC_MUTE, IDC_LANGBTN,
                               IDC_PHOTO, IDC_WEAPONSW, IDC_SOUND, IDC_LOGREFRESH, IDC_LOGFOLDER };
         for (int id : owner) SetWindowSubclass(GetDlgItem(dlg, id), HoverProc, 1, 0);
         for (int i = 0; i < PG_COUNT; ++i) SetWindowSubclass(GetDlgItem(dlg, IDC_NAV0 + i), HoverProc, 1, 0);
