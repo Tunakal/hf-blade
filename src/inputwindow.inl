@@ -73,6 +73,26 @@ extern "C" __declspec(naked) void InputWindowHook()
     }
 }
 
+// Blade Mode: the game keeps the last 20 stick positions, one per rendered frame, and cuts when the stick crossed over within 7 of them (or left the
+// middle within 4). At 240 fps the flick had to be 4 times as fast. One position per 60 Hz tick now.
+// In place of "MOV EAX, [ESI+0x170]", with the position (2 values) on the x87 stack. No tick: both off the stack, and on behind the store (site + 0x6B).
+static const uintptr_t VA_STICK_HISTORY[] = { 0x00BD6221, 0x00890021, 0x008C2EC1 };   // Raiden, Sam, Blade Wolf
+static const uint8_t   kStickHistoryOrig[] = { 0x8B, 0x86, 0x70, 0x01, 0x00, 0x00 };
+extern "C" __declspec(naked) void StickHistoryHook()
+{
+    __asm {
+        cmp   dword ptr [g_ticksSlow], 0
+        je    skip
+        mov   eax, dword ptr [esi + 0x170]
+        ret
+    skip:
+        fstp  st(0)
+        fstp  st(0)
+        add   dword ptr [esp], 0x66      // return address: site + 5
+        ret
+    }
+}
+
 static void InstallInputWindow(const char* ini)
 {
     if (!GetPrivateProfileIntA("Fixes", "InputWindowFix", 1, ini)) {
@@ -88,4 +108,8 @@ static void InstallInputWindow(const char* ini)
     }
     if (n) Log("Input windows: stick double-tap, attack and parry windows run in real time (%u sites).", n);
     else Log("Input windows: signatures do not match. Not applied.");
+    unsigned h = 0;
+    for (uintptr_t va : VA_STICK_HISTORY)
+        if (Matches("StickHistory", va, kStickHistoryOrig, sizeof kStickHistoryOrig)) { WriteCall(va, &StickHistoryHook, sizeof kStickHistoryOrig); ++h; }
+    Log("Input windows: Blade Mode stick flicks in real time (%u of %u characters).", h, (unsigned)_countof(VA_STICK_HISTORY));
 }

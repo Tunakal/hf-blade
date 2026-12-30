@@ -99,6 +99,7 @@ SITES = {"Limiter": (0xF98070, bytes.fromhex("558BEC83E4F8")),
          "ScriptRay": (0xD60787, bytes.fromhex("FF44241033F6")),
          "SleepBodyC": (0x11E99CD, bytes.fromhex("0FB646094057884609A8030F85")),
          "SleepWorldD": (0x11B31AE, bytes.fromhex("FE802F0300008A882F030000")), "SleepWorldE": (0x11BE08C, bytes.fromhex("00882F0300008A882F030000")),
+         "StickHist0": (0xBD6221, bytes.fromhex("8B8670010000")), "StickHist1": (0x890021, bytes.fromhex("8B8670010000")), "StickHist2": (0x8C2EC1, bytes.fromhex("8B8670010000")),
          "InputWin0": (0xB93AD5, bytes.fromhex("E87613FFFF")), "InputWin1": (0xA9A7C0, bytes.fromhex("E88BA60E00")),
          "LogoSkip": (0xA49A70, bytes.fromhex("5356578BF1E816F054003D560500007F47"))}
 # Fullscreen present parameters: opcode, relocated operand, immediate
