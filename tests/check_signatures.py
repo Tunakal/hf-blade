@@ -173,7 +173,7 @@ def _int_counters():
     s = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "intcounters.inl"), encoding="utf-8").read()
     return [(int(v, 16), int(o, 16), int(k)) for v, o, k in re.findall(r"\{ (0x00[0-9A-F]{6}), (0x[0-9A-F]+), ([0-5]), &", s)]
 INT_COUNTERS = _int_counters()
-assert len(INT_COUNTERS) == 46
+assert len(INT_COUNTERS) == 45
 SITES.update({"IntCounter%d" % i: (v, (b"\x89\x86", b"\xFF\x86", b"\x83\x86", b"\x01\x9E", b"\xFF\x8E", b"\x89\x83")[k] + struct.pack("<I", o) + (b"\xFD" if k == 2 else b""))
               for i, (v, o, k) in enumerate(INT_COUNTERS)})
 
@@ -251,7 +251,7 @@ def _more():
     dice = [int(x, 16) for x in re.findall(r"0x([0-9A-F]{6})\b", t[t.index("VA_DICE[]"):])]
     return steps, stubs, dice
 MORE_STEPS, MORE_STUBS, DICE = _more()
-assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (508, 210, 1117)
+assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (506, 210, 1117)
 SITES.update({"DiceInt": (0xDDE2D0, bytes.fromhex("8B110FBF442408")), "DiceFloat": (0xDDE300, bytes.fromhex("518B01"))})
 # No code may be patched twice: ranges of all new sites against each other and against the older tables
 _R = sorted([(v, v + 6) for v, *_ in MORE_STEPS] + [(v, v + n) for v, n, *_ in MORE_STUBS] + [(v, v + 5) for v in DICE])
@@ -260,6 +260,8 @@ _OLD = sorted([(t[0], t[0] + 6) for t in TIME_STEPS] + [(v, v + 6) for v, _ in L
 assert not [(a, b) for a in _R for b in _OLD if a[0] < b[1] and b[0] < a[1]]
 # Steps per button press (the escape by mashing), steps that contain time already, and constants that are a dead zone too: never in a table
 assert not {0xB85332, 0x8C870D, 0xC0915F, 0xC09124, 0xC0CF95, 0x59192E, 0x591942, 0x591956, 0x5984E3, 0x65D3FC, 0x592447, 0x8BF6AB} & {v[0] for v in MORE_STEPS + MORE_STUBS}
+# A pause added once per shot (Raptor and copies) and hits counted (em0010 and copies): not per frame, never in a table
+assert not {0x78012B, 0x780146, 0x44A2EB, 0x44A306, 0x68560B, 0x685626, 0xB3B07B, 0x62716B, 0x7191FB} & ({v[0] for v in MORE_STEPS + MORE_STUBS} | {v for v, *_ in INT_COUNTERS})
 # Not a timer: 0x00DD2160 (0.2) is a share of this frame's camera movement
 assert 0xDD2160 not in [v for v, _ in LOOK_STEPS] + [v[0] for v in MORE_STEPS]
 # Blade Mode +0x30 and the options menu (sections 41 and 36)
