@@ -1913,3 +1913,16 @@ Asked for in issue 14. Both are off by default.
 
 **Played** on 2026-12-28: the eye is skipped, starting a chapter works, and coming back to the title as well. `SkipCredits=1` is not played yet. With 0 the
   story credits ran for 7 minutes at 360 fps, the talk, the results and the title after them were in order.
+
+## 64. The list of game controllers overflows at start (static + test, 2026-12-30)
+
+Players report a white window at start that closes at once; for some it helped to unplug a controller or remove its driver. One of them (Steam forum, 2018) named the place `009db19c`,
+which read as an offset in the exe is `0x00ddb19c`.
+
+- `0x00ddb140` runs once at start (from `0x00ddb2a0`). It asks DirectInput for every attached game controller. The callback `0x00dda170` stores the device at `[0x01dd05a8 + 4 n]` and
+  "the product name contains `XBOX 360`" at `[0x01dd0598 + 4 n]`. Both have room for four, and nothing checks `n` (`[0x01dd0808]`).
+- The flag of the fifth device lands on the pointer of the first one. With 1 (an XBOX 360 pad, real or virtual) the game crashes at `0x00ddb19c`, reading address 1. With 0 it takes the
+  list for empty and releases it (`0x00ddaf70`): no DirectInput controller works. An XBOX 360 pad as sixth to eighth device crashes at `0x00ddaf7d`.
+- **Patch** (`src/padguard.inl`, always on): the callback stops the listing after four devices. `hfblade.log` says so when it happens.
+- **Checks:** `tests/test_padguard.cpp` runs the game's own code with 0 to 9 fake devices: without the patch it crashes at the reported place, with it every case lists the first four.
+- This is one cause of a start that fails, not all of them: a missing DirectX file (`0xc000007b`) or a broken graphics driver looks the same to the player. Not played with five real devices.

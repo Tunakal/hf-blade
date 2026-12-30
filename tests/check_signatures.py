@@ -139,6 +139,8 @@ SITES.update({"TugFull": (0x58F859, bytes.fromhex("D88610090000")), "TextScrambl
               "CutEase": (0xBB608D, bytes.fromhex("D98780000000DCC8")),
               "CutEaseSam": (0x8719B0, bytes.fromhex("D98780000000DCC8")),
               "CutEaseWolf": (0x8B3E40, bytes.fromhex("D98780000000DCC8"))})
+SITES.update({"PadList": (0xDDA170, bytes.fromhex("8B15")), "PadList2": (0xDDA176, bytes.fromhex("A1")),   # padguard.inl
+              "PadList3": (0xDDA17B, bytes.fromhex("8B08568B7424086A008D1495"))})
 SITES["BladeWindowSt"] = (0x50AA23, bytes.fromhex("D986A4400000D8E1"))
 
 # Follow camera (camfollow.inl): FMUL dword [k], the tables are read from that file

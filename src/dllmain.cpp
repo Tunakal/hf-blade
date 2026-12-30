@@ -167,6 +167,7 @@ extern "C" {
     float     g_qteDecay = 0.01f;   // 0.01 per 60 fps frame, scaled by the frame multiplier (and ease)
     float     g_viewerStep = 0.0872665f;   // menu model viewer turn per frame: 5 degrees per original frame
     int32_t   g_p610Skips = 0;      // InstallCrashGuards: P610 objects skipped because their part was gone
+    int32_t   g_padListFull = 0;    // padguard.inl: more than four game controllers
     int32_t   g_ticks60 = 1;        // whole 60 Hz ticks elapsed this frame (0/1 at 120 fps)
     int32_t   g_ticksDecay = 1;     // same, scaled by g_qteEase (mash-gauge decrement)
     int32_t   g_ticksSlow = 1;      // g_ticks60 above 60 fps, else 1 per frame as in vanilla (slow-mo counters)
@@ -1145,6 +1146,8 @@ static void FrameTicks()
     // InstallCrashGuards: say when the guard caught something (it would have been a crash)
     static int32_t seen = 0;
     if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
+    static bool told = false;
+    if (g_padListFull && !told) { told = true; Log("Crash guard: Windows lists more than four game controllers; the game got the first four."); }
 }
 
 extern "C" void __cdecl LimiterHook()
@@ -2762,6 +2765,7 @@ static void InstallCrashGuards()
 #include "viewfrustum.inl"
 #include "widelayers.inl"
 #include "padinput.inl"
+#include "padguard.inl"
 #include "eyeadapt.inl"
 #include "framecounter.inl"
 #include "inputwindow.inl"
@@ -2859,6 +2863,7 @@ static void Install()
     InstallCorpses(ini);
     InstallGekko(ini);
     InstallCrashGuards();
+    InstallPadGuard();
     InstallPhysSleep();
     InstallInputRepeat();
     InstallPhotoMode(ini);
