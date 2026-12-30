@@ -2410,10 +2410,18 @@ static const CorpseSite kCorpseSites[] = {
 };
 
 static void*   g_corpses[8];
+static void*   g_corpseOwner[8];     // [body+0x4F0] when it was kept: another one there = a new enemy at an old address
 static int     g_keepCorpses = 0, g_corpseCount = 0, g_corpseNewest = -1, g_logCorpses = 0;
 static void*   g_corpseReleased[32];
 static int     g_corpseRelCount = 0;
 static SRWLOCK g_corpseLock = SRWLOCK_INIT;
+// Bodies that a scene change took away never ask to vanish, so they stay in this list. When it is full, the oldest goes.
+static void CorpseReleased(void* obj)
+{
+    const int cap = int(_countof(g_corpseReleased));
+    if (g_corpseRelCount == cap) memmove(g_corpseReleased, g_corpseReleased + 1, --g_corpseRelCount * sizeof g_corpseReleased[0]);
+    g_corpseReleased[g_corpseRelCount++] = obj;
+}
 
 extern "C" {
     uintptr_t g_vanish0010 = 0, g_vanish0030 = 0;
@@ -2443,9 +2451,7 @@ static int ReleaseKeptBodies()
     AcquireSRWLockExclusive(&g_corpseLock);
     const int n = g_corpseCount;
     for (int k = 0; k < n; ++k) {
-        void* obj = g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)];
-        if (g_corpseRelCount == (int)_countof(g_corpseReleased)) --g_corpseRelCount;
-        g_corpseReleased[g_corpseRelCount++] = obj;
+        CorpseReleased(g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)]);
     }
     g_corpseCount = 0;
     ReleaseSRWLockExclusive(&g_corpseLock);
@@ -2474,22 +2480,31 @@ extern "C" int __cdecl CorpseKeep(uint8_t* obj, int site, int ebxValue)
 
     for (int i = 0; i < g_corpseRelCount; ++i)
         if (g_corpseReleased[i] == obj) {           // pushed out earlier: vanish now, forget it
-            g_corpseReleased[i] = g_corpseReleased[--g_corpseRelCount];
+            memmove(g_corpseReleased + i, g_corpseReleased + i + 1, (--g_corpseRelCount - i) * sizeof g_corpseReleased[0]);   // in order
             return 0;
         }
     bool kept = false;
-    for (int k = 0; k < g_corpseCount && !kept; ++k)
-        kept = g_corpses[(g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses)] == obj;
+    void* const owner = *reinterpret_cast<void**>(obj + 0x4F0);
+    for (int k = 0; k < g_corpseCount && !kept; ++k) {
+        const int at = (g_corpseNewest - k + _countof(g_corpses)) % _countof(g_corpses);
+        if (g_corpses[at] != obj) continue;
+        kept = true;
+        if (g_corpseOwner[at] != owner) {           // the old body went with its scene; this one has to leave the fight as well
+            g_corpseOwner[at] = owner;
+            if (g_logCorpses) Log("corpse: %p is a new enemy at an old address", obj);
+            if (cs.kind == 0) CorpseUnregister(obj);
+        }
+    }
     if (!kept) {
         if (g_corpseCount == g_keepCorpses) {       // release the oldest
             void* old = g_corpses[(g_corpseNewest - (g_corpseCount - 1) + _countof(g_corpses)) % _countof(g_corpses)];
             --g_corpseCount;
-            if (g_corpseRelCount == (int)_countof(g_corpseReleased)) --g_corpseRelCount;
-            g_corpseReleased[g_corpseRelCount++] = old;
+            CorpseReleased(old);
             if (g_logCorpses) Log("corpse: release %p", old);
         }
         g_corpseNewest = (g_corpseNewest + 1) % _countof(g_corpses);
         g_corpses[g_corpseNewest] = obj;
+        g_corpseOwner[g_corpseNewest] = owner;
         ++g_corpseCount;
         if (g_logCorpses) Log("corpse: keep %p (%s, site %d)", obj, cs.kind == 0 ? "Em0010" : "Em0030", site);
         if (cs.kind == 0) CorpseUnregister(obj);
