@@ -1134,6 +1134,19 @@ static void InstallInputRepeat()
     for (uintptr_t va : VA_MENU_HOLD) WriteCall(va, &MenuHoldCount, 5);
 }
 
+// Once per frame on the main thread: from LimiterHook, or with HighFrameRate=0 from PadPollHook (padinput.inl).
+static bool g_limiterOn = false;
+static void FrameTicks()
+{
+    WeaponSwitchTick();
+    CheatTick();
+    TracePads();
+    PadInputTick();
+    // InstallCrashGuards: say when the guard caught something (it would have been a crash)
+    static int32_t seen = 0;
+    if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
+}
+
 extern "C" void __cdecl LimiterHook()
 {
     ++g_frameNo;
@@ -1149,16 +1162,9 @@ extern "C" void __cdecl LimiterHook()
         last = now;
         PhotoTick(dt);
     }
-    WeaponSwitchTick();
-    CheatTick();
-    TracePads();
-    PadInputTick();
+    FrameTicks();
     TraceState();
     TraceInput();
-    {   // InstallCrashGuards: say when the guard caught something (it would have been a crash)
-        static int32_t seen = 0;
-        if (g_p610Skips != seen) { seen = g_p610Skips; Log("Crash guard: P610 object without parts skipped (%d so far).", seen); }
-    }
     UiDiagTick();
     UpdateFrameScalars();
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
@@ -2894,6 +2900,7 @@ static void Install()
     WriteJmp(VA_CLAMP_SITE, &ClampHook, sizeof kClampOrig);
     WriteJmp(VA_FIXED_SITE, &FixedHook, sizeof kFixedOrig);
     WriteJmp(VA_LIMITER, &LimiterHook, sizeof kLimiterOrig);
+    g_limiterOn = true;
     if (GetPrivateProfileIntA("General", "PreciseFrameTime", 1, ini) &&
         Matches("FrameDelta", VA_FRAME_DELTA, kFrameDeltaOrig, sizeof kFrameDeltaOrig)) {
         g_frameDeltaResume = VA_FRAME_DELTA_RESUME + g_delta;
