@@ -1671,18 +1671,34 @@ static void UpdateEaseLabel(HWND dlg)
     SetDlgItemTextW(dlg, IDC_EASEVAL, buf);
 }
 
+static const struct { int w, h; const wchar_t* tag; } kResPresets[] = {
+    { 1920, 1200, L"16:10" }, { 2560, 1600, L"16:10" }, { 2560, 1440, L"16:9" }, { 3840, 2160, L"16:9" },
+    { 2560, 1080, L"21:9" }, { 3440, 1440, L"21:9" }, { 3840, 1600, L"21:9" }, { 5120, 1440, L"32:9" } };
+
+// Supersampling, DLDSR factors: 1.78x pixels = 4/3 per side in steps of 8, 2.25x = 3/2.
+static int Enlarge(int v, int factor) { return factor == 178 ? (v * 4 / 3 + 4) / 8 * 8 : v * 3 / 2; }
+
+// The way back, from the enlarged size in the ini to the base size. The steps of 8 lose a few pixels, so a size of the list is looked for first.
+static void BaseRes(int& w, int& h, int factor)
+{
+    const auto is = [&](int bw, int bh) { return Enlarge(bw, factor) == w && Enlarge(bh, factor) == h; };
+    for (const auto& pr : kResPresets) if (is(pr.w, pr.h)) { w = pr.w; h = pr.h; return; }
+    const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    if (is(sw, sh)) { w = sw; h = sh; return; }
+    const int num = factor == 178 ? 3 : 2, den = factor == 178 ? 4 : 3;
+    w = (w * num + den / 2) / den;
+    h = (h * num + den / 2) / den;
+}
+
 // The render-size list: presets, the user's own screen (tagged), and a custom entry if `want` is neither.
 static void FillResCombo(HWND res, int want)
 {
     wchar_t buf[160];
     SendMessageW(res, CB_RESETCONTENT, 0, 0);
     const int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
-    struct { int w, h; const wchar_t* tag; } presets[] = {
-        { 1920, 1200, L"16:10" }, { 2560, 1600, L"16:10" }, { 2560, 1440, L"16:9" }, { 3840, 2160, L"16:9" },
-        { 2560, 1080, L"21:9" }, { 3440, 1440, L"21:9" }, { 3840, 1600, L"21:9" }, { 5120, 1440, L"32:9" } };
     AddItem(res, T(L_OPT_RES_OFF), 0);
     bool screenListed = false;
-    for (auto& pr : presets) {
+    for (const auto& pr : kResPresets) {
         const bool mine = pr.w == sw && pr.h == sh;
         screenListed |= mine;
         if (mine) swprintf_s(buf, L"%d x %d  \x00B7 %s  \x2190 %s", pr.w, pr.h, pr.tag, T(L_OPT_YOURS));
@@ -1814,6 +1830,7 @@ static void Load(HWND dlg)
             g_resW = usable ? aw : 1920;
             g_resH = usable ? ah : 0;
         }
+        if (g_resH > 0 && g_resW <= 0) g_resW = 1920;   // only the height is set: the mod takes this width too
         // Supersampling stores the enlarged size in Width/Height; the list shows the base size.
         g_ssOn = ReadInt(L"Display", L"Supersample", 0) != 0;
         g_ssFactor = ReadInt(L"Display", L"SupersampleFactor", 225) == 178 ? 178 : 225;
@@ -1823,9 +1840,7 @@ static void Load(HWND dlg)
             else if (g_resW == (sw0 * 4 / 3 + 4) / 8 * 8 && g_resH == (sh0 * 4 / 3 + 4) / 8 * 8) { g_ssOn = true; g_ssFactor = 178; }
         }
         if (g_ssOn && g_resH) {
-            const int num = g_ssFactor == 178 ? 3 : 2, den = g_ssFactor == 178 ? 4 : 3;   // inverse of 4/3, 3/2
-            g_resW = (g_resW * num + den / 2) / den;
-            g_resH = (g_resH * num + den / 2) / den;
+            BaseRes(g_resW, g_resH, g_ssFactor);
             if (g_resW == 1920 && g_resH == 1080) g_resH = 0;   // supersampled game default
         }
     }
@@ -2101,8 +2116,9 @@ static void EffectiveRes(HWND dlg, int& w, int& h)
     h = res & 0xFFFF;
     if (!GetToggle(dlg, IDC_SUPERSAMPLE)) return;
     if (!h) h = 1080;
-    if (SelectedValue(GetDlgItem(dlg, IDC_SSFACTOR)) == 178) { w = (w * 4 / 3 + 4) / 8 * 8; h = (h * 4 / 3 + 4) / 8 * 8; }
-    else { w = w * 3 / 2; h = h * 3 / 2; }
+    const int factor = SelectedValue(GetDlgItem(dlg, IDC_SSFACTOR));
+    w = Enlarge(w, factor);
+    h = Enlarge(h, factor);
 }
 
 // Short description of the chosen shape under the render-size combo.
