@@ -481,7 +481,7 @@ try:
     got = read(pi.hProcess, GRAIN_SHADER[0] + delta, 5); want = b"\xBE" + struct.pack("<I", (GRAIN_SHADER[1] + delta) & 0xFFFFFFFF)
     print("GrainShader %s" % ("OK" if got == want else "MISMATCH")); ok &= got == want
     ok &= check_hud_aspect(pi.hProcess, delta)
-    for va in (0xDB8113, 0xDA8529):   # culling frustum: the per-frame FOV updates
+    for va in (0xDB8113, 0xDA8529, 0xA3C7B8):   # culling frustum: the per-frame FOV updates
         c = read(pi.hProcess, va + delta, 5)
         good = c[0] == 0xE8 and va + 5 + struct.unpack("<i", c[1:])[0] == 0xDE59F0
         print("Frustum  %08X %s %s" % (va, c.hex(" "), "OK" if good else "MISMATCH"))
