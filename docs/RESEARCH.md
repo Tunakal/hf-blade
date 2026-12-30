@@ -1505,13 +1505,15 @@ chapter without a fault (all sites matched); not every item was looked at, and w
 | The same bosses: contact frames, 10 frames without contact | `0x00818287`, `0x00aeb947`; `0x008182a4`, `0x00aeb964` | +1; -1 | whole ticks |
 | Raiden, DLC characters: short window `+0xB90` (5 or 90) | `0x00bf2a87`, `0x00aa23bf` | -1 | whole ticks |
 | em0130's end: explosions and end of the phase (80) | `0x00613092` | -1 | whole ticks |
-| em0010: wait before an action; pull to a point | `0x00b3b07b`; `0x00b3d0ce` | +1; 0.1 | whole ticks; real time |
+| em0010: pull to a point | `0x00b3d0ce` | 0.1 | real time |
 | em0220's wall probe, a prop's 15-frame wait, an object's wait `+0x8D4` | `0x0055e785`, `0x0040aeb2`, `0x005ca371` | 2 degrees, +1, -1 | real time |
 | Weapon fade-out (its fade-in was already done) | `0x00be94de` | 0.2 | real time |
 | Camera | `0x00dbd614`, `0x00dd1fe4`, `0x00dabf2e`, `0x00dae20e`, `0x00dc19dd`, `0x00dd1fcc`, `0x00dd126e`, `0x00dd1d04`, `0x00dd1ef2` | 0.03, x0.98, -1, -1, 0.01, 0.1, 0.05, +1, -1 | real time |
 | Cut pieces: group slots, group delete after 60, two waits per piece | `0x00941ff6`, `0x00942175`, `0x00943422`, `0x0093ede5`, `0x005dda23`, `0x005dda55` | 1 | real time |
 | HUD waits and blinks: part `0x00d2ac60`, item notice (180), `0x00d439c3`, `0x00d26xxx`, icon `0x00cd16f0`, `0x00cb5390`, bar roll-up, 5-frame hide, distance marker, hidden prompts, element trail, `0x00d2b0e9` (240) | `src/uicounters.inl`, `HUD_WAITS` in `src/moretimers.inl` | 1 | UI ticks |
 | HUD slides and fades: `0x00cb9c42`, `0x00cb9f42`, `0x00cba262`, `0x00cba588`, ten in `0x00cba780` and `0x00cbad20`, `0x00d26548`, customise menu `0x009c0284`, result panel `0x00d3941f` | `src/timesteps.inl`, `src/moretimers.inl` | 0.1, 0.0714, 1 | UI time |
+
+**Taken out again (2026-12-30):** `0x00b3b07b` (em0010) was called a wait here. It counts the hits a soldier takes before he guards (section 63).
 
 **Left alone, with the reason:**
 - `0x00dd2160` (0.2, camera): a share of the camera's movement in this frame, not an ease. Scaling it would change the picture.
@@ -1550,7 +1552,7 @@ other 6 are known special cases.
 - **Whole-number waits** (150) with other instructions than before, blinking HUD parts, and the **hold time of a button** (15 frames, `0x00b7a4d2`,
   `0x00b7a542`, `0x00b7a5c6`, `0x00b7a656`), which was over after 0.06 s at 240 fps.
 - **Dice rolls.** In many states an enemy rolls "attack now?" on every frame until it succeeds, for example 1% per frame at `0x004595f8`. At 240 fps it
-  rolled four times as often per second. 1,117 calls of the generators `0x00dde2d0` / `0x00dde300` that decide a branch in enemy and character code now repeat their result
+  rolled four times as often per second. (Did not work before section 65.) 1,117 calls of the generators `0x00dde2d0` / `0x00dde300` that decide a branch in enemy and character code now repeat their result
   for the same place and object within one 60 Hz tick. Random directions, effects and sounds are not touched.
 
 **Patch** (`src/timers2.inl`, generated; `src/moresteps.inl`):
@@ -1914,6 +1916,57 @@ Asked for in issue 14. Both are off by default.
 **Played** on 2026-12-28: the eye is skipped, starting a chapter works, and coming back to the title as well. `SkipCredits=1` is not played yet. With 0 the
   story credits ran for 7 minutes at 360 fps, the talk, the results and the title after them were in order.
 
+## 63. Fourth sweep: copies, stick flicks, and two wrong patches of ours (static, 2026-12-30)
+
+The biggest find of this sweep, enemy decisions that were never corrected, is section 65.
+
+Every site was read in the code and all tests pass. Played on 2026-12-30 without a fault, but not compared with 60 fps: soldiers, the kill from above, Blade Mode, the whole Monsoon fight. RAY and the DLC are not played yet.
+
+**Wrong patches, now out.** Both counted events, not frames, so the correction made them too rare or too quick:
+- `0x00b3b07b`: the hits an em0010 soldier takes before he guards. At 240 fps he guarded about 4 times too rarely.
+- `0x0078012b`, `0x00780146` (Emc060, the DLC copy of the Raptor): the pause added after each shot. At 240 fps it fired about 4 times too fast.
+
+**Our own faults**
+- Weapon switch: a press of the button in a menu waited up to 10 s and changed the weapon when the next scene started. Presses count only in normal play now (`src/weaponswitch.inl`).
+- Playable Sam's stored button press (`0x0085dc23`): the game waits for exactly 0, the scaled countdown went past it and the press never ran out. It stops at 0 now (`SamBufferHook`).
+- EmC010 at 30 fps (`0x0070a3e7`): the counter goes up by 2 and the game asks for equality. Now "is or is past" (`JNE` to `JL`).
+- Camera of the kill from above: the hook of section 46 sat on a branch that is not used while the animation plays. The other branch is `0x00dbd2b9`.
+
+**Blade Mode stick flicks** (`0x00bd6221` Raiden, `0x00890021` Sam, `0x008c2ec1` Blade Wolf). The game keeps the last 20 stick positions, one per rendered frame, and cuts when the stick
+crossed over within 7 of them, or left the middle within 4. 7 frames are 117 ms at 60 fps and 29 ms at 240. One position per 60 Hz tick is stored now (`StickHistoryHook`).
+`tests/test_stickhistory.cpp` runs the game's own code.
+
+**Missing the frame time**
+
+| What | Sites | Now |
+|---|---|---|
+| Projectiles of kinds 0x2D to 0x32: the way per frame | `0x00ae77c7`, `0x00ae77d3`, `0x00ae77df`, `0x00ae7de8`, `0x00ae7df4`, `0x00ae7dfd` | real time |
+| Projectiles with their own acceleration | `0x00ad24a3`, `0x00ad3f43`, `0x00ad689c` | real time |
+| Blade Mode cut angle, Sam and Blade Wolf | `0x008719b0`, `0x008b3e40` | as for Raiden |
+| Raiden slipping off, forward; boss event 7, pulled object | `0x00bb1a7e`; `0x00bfa0e5`, `0x00bfa11c` | real time |
+| GRAD looking ahead for a wall; Slider rolling back | `0x0050d34d`; `0x004db7c4`, `0x006dc898`, `0x007e33c8` | real time |
+| em0220 and copies: turn, pitch, pushed out of a wall | `0x00569ee6`, `0x006f7611`, `0x0082f5f6`; `0x00561548`, `0x006f10b8`, `0x00826c6f`; `0x00575c8a`, `0x0083a5fe` | real time |
+| Emc200's size; copies of em0040 leaving a path | `0x008182cc`; `0x00678924`, `0x007732d0` | real time |
+| "Hardly moved" (Monsoon, em0070, copies): the limit, and the count of frames | `0x0051c4da`, `0x004695fa`, `0x006a466a`, `0x0079cdaa`; `0x0051c4f7`, `0x00469617`, `0x0079cdc7` | per 60 Hz frame; whole ticks |
+| RAY pulled towards Raiden: 7.6 units at 60 fps, 30 at 240 (animation 0x98, 76 frames) | `0x00af2fc1` | real time |
+| Seagulls: way and turn; how long they fly straight already had the step | `0x00b78408`; `0x00b7849f`, `0x00b784ba` | real time |
+| Em0110 held at a distance during a prompt; em0220 and copy turning along a path | `0x004c7c34`; `0x00563b71`, `0x00829351` | real time |
+| Projectile of kind 0x22: x1.5 per frame while off the screen | `0x00adf7fd` | 1.5 ^ step |
+| Blade Mode pose of Raiden, Sam, Blade Wolf: 5 frames before it fades | `0x00be262f`, `0x00895f8e`, `0x008cb0ae` | real time |
+| Codec: the call ends when no line comes for 120 frames | `0x0099c0b6`, `0x0099c118`, `0x0099c210`, `0x0099c2ff` | UI ticks |
+
+**Animation flags.** `0x00a8c760(n)` tests bit n of `+0x790`/`+0x794`. The bits come from the `FlagsTrack` in the `*_seq.bxm` files (start, end, "one update only"), so a file shows whether
+code behind a flag runs once or in every frame of a span.
+
+**Left alone:** `0x004212f1` counts hits. `0x00dc8ad5` is written new in every call. `0x00bf0530` (Raiden's short zandatsu) reaches the same end point, a little sooner. The push away from a blast (`0x00be9de3`,
+`0x0086e873`, `0x008a9c55`): not known whether it runs on one frame or on all.
+
+**Shadows on tall screens.** `0x00a3c710` fits the shadow maps to a frustum of its own (`0x00a3c7b8`) that did not get the Vert+ angle, so shadows could be missing at the top and bottom edge
+on 16:10 and 4:3. It goes through the hook of section 11b now.
+
+**Wide screens.** Four calls that turn a world position into a screen position were missing from the list of section 26, so panels that follow Raiden sat too near the centre on
+every shape but 16:9: `0x009876e8`, `0x00987846`, `0x0098458a`, `0x00993731`.
+
 ## 64. The list of game controllers overflows at start (static + test, 2026-12-30)
 
 Players report a white window at start that closes at once; for some it helped to unplug a controller or remove its driver. One of them (Steam forum, 2018) named the place `009db19c`,
@@ -1926,3 +1979,27 @@ which read as an offset in the exe is `0x00ddb19c`.
 - **Patch** (`src/padguard.inl`, always on): the callback stops the listing after four devices. `hfblade.log` says so when it happens.
 - **Checks:** `tests/test_padguard.cpp` runs the game's own code with 0 to 9 fake devices: without the patch it crashes at the reported place, with it every case lists the first four.
 - This is one cause of a start that fails, not all of them: a missing DirectX file (`0xc000007b`) or a broken graphics driver looks the same to the player. Not played with five real devices.
+
+## 65. Enemy decisions were never corrected; kept bodies; HighFrameRate=0 (dumps, log, tests, 2026-12-30)
+
+**Enemy decisions (section 44).** The code that repeats a roll within a 60 Hz tick worked only on the thread of the frame limiter, the main thread. The game never updates its objects there:
+- The main thread resumes a task and waits (`0x00dd8da0`, from `0x00a4a507`). The task has a thread of its own (`0x00dd8810`) and runs the update: `0x00a50700`, `0x00a4f680`, `0x00aa11d0`.
+- `0x00a98ae0` shares the objects of one priority group out to that thread and four or five helpers. Each takes the next one with `LOCK CMPXCHG` (`0x00a8f520`).
+- A crash dump shows it: the main thread waiting in `0x00dd8da0`, an enemy's update on another thread.
+
+So from 0.4.0 to 0.4.3 every roll was fresh, and in states that roll on every frame enemies still tried four times as often at 240 fps as at 60. The test passed because it used one thread.
+- **Now:** every roll goes through a table under a lock, whatever the thread. The generator is always called first, so nothing is called with the lock held.
+- The key is the call site and the object in `ESI`. 21 sites keep the object in `EDI` or `EBX`; 4 have it in no register and stay as they are. So 1,113 of 1,117.
+- `hfblade.log` says how many rolls there were and how many were repeats (`enemy decisions: ...`).
+- `tests/test_moresteps.cpp`: four threads, 12 objects, a 5% roll per frame: 4.97% of the ticks at 60 fps, 5.01% at 240 (18.5% expected without the repeats).
+
+**Kept bodies (sections 15 and 37).**
+- Bodies that a scene change removes never ask to vanish, so they stayed in the list of released bodies. When it was full (32), each new entry replaced the newest one, and only one body went per half
+  second. Seen in a log: an area load waited 3.5 s for 8 bodies. The oldest entry goes now.
+- A new enemy at the address of an old body was kept without leaving the fight (alert or wave could hang). Not seen in a log. The handle at `+0x4F0` tells them apart now.
+
+**HighFrameRate=0** also switched off the rumble and triggers of a DualSense, infinite health and fuel cells, and the weapon switch, because they ran from the limiter hook. They run from the controller
+poll (`0x00ddb430`) then. Photo mode still needs the limiter hook.
+
+**Played** on 2026-12-30, 15 minutes at 140 to 250 fps (soldiers, Monsoon): 1,762 rolls, 882 of them repeats. Nearly all repeats came in one stretch of 8 seconds (74% of the rolls there). In these
+fights most decisions are rolled once per action, so the difference is smaller than the number of patched places suggests. The other parts of this section are not played yet.
