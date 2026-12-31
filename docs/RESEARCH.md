@@ -1812,6 +1812,12 @@ The game turns things with a few helpers that take a share of the angle that is 
 - **Patch:** `src/turnspeed.inl`, 143 constants and 40 calls, `[Fixes] TurnSpeedFix` (needs `EnemyTimingFix`). Shares become `1 - (1 - k) ^ m`, constant limits `k * m`, limits
   with the step twice are divided by `m`. Slow motion is not touched. The tables come from `turngen.py` (not published), which walks back from each call to the constant.
   `tests/test_turnspeed.cpp` turns characters and missiles at 60, 120, 240 and 360 fps.
+- **Armstrong turns too slowly (reported in issue 4 for 0.4.3, 2026-12-31).** The helper that most enemies and the players use, `0x00a984b0` (vt+0x308: share, smallest angle,
+  largest angle, offset), multiplies the share and the largest angle by the object's rate. 84 of its about 1300 callers pass `limit * [obj+0x910]`, so the limit had the step twice: a
+  quarter of the turn at 240 fps. 37 are Armstrong's (Em0700), 38 the DLC Armstrong's (Emc700, `0x0084014c` to `0x00852ef3`), the others are in RAY (`0x00aec399`), a few more enemies and one
+  move of Raiden (`0x00ba2b5a`). In the reporter's clips the grab follows Raiden at 60 fps and runs past him at 240. These loads now give the step without the multiplier
+  (`FldStepNoMult`, `FmulStepNoMult`), slow motion as in the game. No other helper that applies the step itself gets a value with the step in it.
+  Played on 2026-12-31 at about 190 fps: he turns with Raiden again. The DLC fight was not played.
 - **Left alone:** `0x004ef95c`, whose result does not seem to be fed back. Played on 2026-12-23: nothing wrong seen.
 
 ## 55. Switches for film grain and the Ripper Mode and Blade Mode glow (static, 2026-12-24)

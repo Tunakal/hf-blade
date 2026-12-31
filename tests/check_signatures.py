@@ -342,7 +342,15 @@ def _turns():
 TURN_CONSTS, TURN_CALLS = _turns()
 assert (len(TURN_CONSTS), len(TURN_CALLS)) == (143, 40)
 SITES.update({"TurnCall%X" % v: (v, b"\xE8" + struct.pack("<i", t - (v + 5))) for v, t in TURN_CALLS.items()})
-_T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_CALLS])
+def _limits():   # 0x00A984B0: callers whose largest angle has the step already
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "turnspeed.inl"), encoding="utf-8").read()
+    return [(int(v, 16), code) for n, code in (("FLD", "D98610090000"), ("FMUL", "D88E10090000"))
+            for v in re.findall(r"0x(00[0-9A-F]{6}),", t[t.index("VA_LIMIT_%s[] = {" % n):].split("};")[0])]
+TURN_LIMITS = _limits()
+assert len(TURN_LIMITS) == 84
+SITES.update({"TurnLimit%X" % v: (v, bytes.fromhex(c)) for v, c in TURN_LIMITS})
+_T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_CALLS] + [(v, v + 6) for v, _ in TURN_LIMITS])
 assert all(a[1] <= b[0] for a, b in zip(_T, _T[1:]))
 assert not [(a, b) for a in _T for b in _ALL + _M if a[0] < b[1] and b[0] < a[1]]
 MOVE_CONSTS += TURN_CONSTS
