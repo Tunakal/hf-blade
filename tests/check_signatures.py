@@ -223,6 +223,12 @@ SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "Pi
               "MarkerWait": (0xD01806, bytes.fromhex("FF466C39466C")), "MenuFade": (0x9C0284, bytes.fromhex("D9E8DCC1D9C9")),
               "PromptHide": (0xD3E09C, bytes.fromhex("291D")), "WaitExit": (0xB3B077, bytes.fromhex("33C05EC3")),
               "PanelStep": (0xD39425, bytes.fromhex("DCC9D9E8D8D2DFE0F6C4417506DDDAD9C1D9CAD9C3D8A604010000D9E1DECAD8D1DFE0F6C4417506DDD9D9C0D9C9"))})
+# Ground snap (groundcontact.inl): FLD of the largest way, and the stores after a hit
+SNAP_REACH = [(0xC06BFE, 0x163D300), (0xABB852, 0x163D300), (0x85C810, 0x163DB10), (0xBF3097, 0x163D154), (0x89F06F, 0x163D154), (0x8A190E, 0x1641BA8), (0x8D375E, 0x1641BA8)]
+SITES.update({"SnapDone%X" % v: (v, bytes.fromhex("D95E5489992401 0000".replace(" ", ""))) for v in (0xC06C51, 0xABB8A5)})
+SITES.update({"SnapDone%X" % v: (v, bytes.fromhex(b)) for v, b in ((0xBF30E0, "D9442444D95E54"), (0x89F0B8, "D9442454D95B54"), (0x8A1953, "D9442414D95E54"), (0x8D37A3, "D9442414D95E54"))})
+SITES["SnapDone85C864"] = (0x85C864, bytes.fromhex("D95E54C7802401000000000000"))
+SITES["FallLimit"] = (0xBDDC68, bytes.fromhex("D98260010000"))
 # Ground contact (groundcontact.inl)
 SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
               "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
@@ -426,7 +432,7 @@ try:
     print("Hooks of movespeed.inl: %d sites, %d wrong %s" % (len(MOVE_HOOKS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     bad = [hex(va) for va, x in MOVE_VALUES if read(pi.hProcess, va + delta, 4) != struct.pack("<f", x)]
     print("Values of the constants of movespeed.inl: %d, wrong %s %s" % (len(MOVE_VALUES), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
-    for va, k in LOOK_STEPS + WHEEL_TURN:
+    for va, k in LOOK_STEPS + WHEEL_TURN + SNAP_REACH:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
     got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)

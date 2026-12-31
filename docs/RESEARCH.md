@@ -1613,6 +1613,27 @@ bumpy slope there were 34 to 56 falls in 20 s at 240 fps, and the same number as
 **Checks.** `tests/test_groundcontact.cpp` runs the hooks at six frame rates. Played on 2026-12-23 with a target of 360 fps: in a 23 s recording on the same beach
 the repeated floating and landing did not occur; the missile jumps and the tower run went through. Whether the reported trouble in the tower run came from these places is not known.
 
+**Running off steep ground (reported in issue 4 for 0.4.3, 2026-12-31).** The character is put on the ground below him twice per frame, not per 1/60 s:
+- `0x00c06b51`, in the run and the ninja run (actions 2, 3, 0x47, flag `+0x3B68`) on surfaces with the attribute 0x30000000 (`+0x3B64`): up to 0.2 m;
+- `0x00bf3082`, in the pass between the update and the physics step, only in the ninja run (`+0xBF0`, set by `DashStatePl0010` `0x00bdd54e`): up to 0.5 m.
+
+The physics step then adds the same way again: with the flag `+0x118` of the proxy (also set by the ninja run) and no support, `0x008e9b46` lowers the vertical speed by the length of the
+whole move. At 60 fps a step on a steep rock is longer than 0.5 m, so he comes off it and falls. At 240 fps the steps are short enough: he sticks to the rock and goes down along it, measured
+up to 76 m/s at the start of R-07. Stepping off slowly falls the same at both rates (0.59 m/s per tick each second in six falls).
+Copies: first snap Sam and Wolf `0x00abb852`, Sam in one place with 0.4 m (`0x0085c810`); second snap Sam `0x0089f06f` (0.5 m), Wolf `0x008a190e` and `0x008d375e` (0.25 m).
+
+**Patch** (`groundcontact.inl` part 5, `GroundFix`): both snaps together may take him down by their largest way within the last 1/60 s. The physics step needs no change, it is proportional to
+them. A step down is still taken in one frame, so stairs do not start a fall; while he goes up, only the share of one frame counts. `tests/test_groundcontact.cpp` runs down a steep rock, a
+slope and stairs. A first version limited only the first snap and was not enough; a second one tried again in the frame after a miss, now the next try is 1/60 s later.
+Not enough either on the steep side: the fall itself did not start.
+
+**The fall check.** `DashStatePl0010` ends the ninja run in a fall when he is not supported and more than 0.5 m are measured below him at the start of a frame (`0x00bddc4b`, height `+0x41E4`
+from `0x00b95720`, limit at `+0x160` of the player's parameters). Standing gives 0.35 to 0.37. On the same line of the rock (normal y 0.35) one step left a gap of 0.19 m at 60 fps, which is a
+fall, and 0.05 m at 200 fps, which never was one: the gap grows with the length of the step, the limit does not. Divided by the step both are 0.15 to 0.2; about 7000 other values of the ninja
+run stayed below 0.10, the limit is 0.135. **Patch** (part 6): the part of the limit above his radius is multiplied by the length of the step that made the gap (`0x00bddc68`). Played on
+2026-12-31: he comes off at y 11.8 and 11.6, with F9 at 10.7 and 10.4. The smaller limit counts only after a frame of the run itself: a turn on stairs leaves 0.10 m, which the run closes
+in its first frame (he fell there in the first version; four turns on the same stairs were right afterwards).
+
 **Not a fault:** the slow motion after a part of METAL GEAR RAY is cut asks for 60 frames at rate 0.01 (`0x00ae9c45` -> `0x00b7ab80`) and is counted with the multiplier
 (`0x00bc27f1`): 1.0 s at every frame rate, as in the player's clip.
 

@@ -254,6 +254,7 @@ static void UpdateMoreSteps();               // moresteps.inl
 static void UpdateStepSpeed();               // stepspeed.inl
 static void UpdateMoveSpeed();               // movespeed.inl
 static void UpdateTurnSpeed();               // turnspeed.inl
+static void UpdateGroundSnap();              // groundcontact.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -297,6 +298,7 @@ static void UpdateFrameScalars()
     UpdateStepSpeed();
     UpdateMoveSpeed();
     UpdateTurnSpeed();
+    UpdateGroundSnap();
 }
 
 extern "C" {
