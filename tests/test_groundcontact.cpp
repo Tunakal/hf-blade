@@ -166,6 +166,39 @@ static void Fall()
     g_camScale = 0.25f; UpdateGroundSnap(); Reach50(); g_camScale = 1.0f; UpdateGroundSnap(); Check("limit after F9", 1, Limit(0.5f), 0.5, 0);
 }
 
+// The tower jump: the hook ends in the game's landing code or behind it. Heights from the recording of 2026-12-31, 18:56.
+static int g_landed;
+static __declspec(naked) void LandCode() { __asm { mov g_landed, 1
+        add esp, 4
+        ret } }
+static __declspec(naked) void FlyCode() { __asm { mov g_landed, 0
+        ret } }
+static __declspec(noinline) int Lands(int game, float m, int part, float fall, int surface, float height)
+{
+    g_camScale = m; I(player, 0x61C) = part; F(player, 0x894) = fall; I(player, 0x41E0) = surface; F(player, 0x41E4) = height;
+    g_towerLand = reinterpret_cast<uintptr_t>(&LandCode); g_towerFly = reinterpret_cast<uintptr_t>(&FlyCode); g_landed = -1;
+    __asm {
+        pushad
+        lea   esi, player
+        mov   eax, game
+        call  TowerLandHook
+        popad
+    }
+    return g_landed;
+}
+static void Tower()
+{
+    static const struct { int game; float m; int part; float fall; int surface; float height; int lands; const char* what; } M[] = {
+        { 1, 1.0f, 3, -0.19f, 1, 0.636f, 1, "60 fps, the game's own landing" }, { 0, 1.0f, 3, -0.013f, 1, 0.417f, 0, "60 fps, untouched" },
+        { 1, 0.35f, 3, -0.008f, 1, 0.395f, 1, "the game's own landing" }, { 0, 0.41f, 3, 0.0f, 1, 0.3945f, 1, "hanging, 18:56:43" },
+        { 0, 0.36f, 3, -0.028f, 1, 0.484f, 1, "slow, close" }, { 0, 0.32f, 3, -0.2f, 1, 0.685f, 0, "still falling" }, { 0, 0.34f, 3, -0.003f, 1, 0.548f, 0, "stopped by the first look-ahead" },
+        { 0, 0.33f, 1, 0.26f, 1, 0.400f, 0, "take-off" }, { 0, 0.33f, 3, 0.05f, 1, 0.400f, 0, "going up" }, { 0, 0.33f, 3, -0.2f, 0, 0.0f, 0, "no wall below" } };
+    for (const auto& r : M) {
+        const int l = Lands(r.game, r.m, r.part, r.fall, r.surface, r.height);
+        if (l != r.lands) { ++bad; printf("FAIL: tower jump, %s: %d\n", r.what, l); }
+    }
+}
+
 struct Run { double height, air; };             // how far below the top he comes off (-1: never), ticks in the air
 template <class Ground> static Run RunDown(float m, bool patched, double phase, double length, Ground ground)
 {
@@ -289,6 +322,7 @@ int main()
     }
     Snap();
     Fall();
+    Tower();
     printf(bad ? "%d failures\n" : "ground contact: PASS\n", bad);
     return bad != 0;
 }

@@ -145,6 +145,44 @@ extern "C" __declspec(naked) void FallLimitHook()
         ret
     }
 }
+// 7. Jumps while running down the tower (R-00, action 0x39). There "down" is towards the wall. Two look-aheads wait for it: one stops the fall when the
+//    wall is within one 60 fps step (0x00b7ade0, 0.24 m at 0.2 m per tick), the other ends the jump, but it reaches only 0.14 m, because the
+//    game forgets to turn its direction to the wall (0x00b86ea0). A 60 fps step of 0.2 m mostly jumps over the first one. At a high frame rate
+//    the first one always came first: he then hung 45 mm off the wall, 4 mm too far for the second, for up to 6 s, and no jump was possible.
+//    Now the jump also ends when he falls or hangs within those 0.14 m. "TEST EAX,EAX; JE end; PUSH 0" after the game's own answer.
+static int __cdecl TowerLanded(const uint8_t* obj)
+{
+    const float WITHIN = 0.35f + 0.14f;                         // measured height (+0x41E4) with his radius
+    return g_camScale < 1.0f && *reinterpret_cast<const int32_t*>(obj + 0x61C) == 3         // the falling part of the jump
+        && *reinterpret_cast<const float*>(obj + 0x894) <= 0.0f && *reinterpret_cast<const int32_t*>(obj + 0x41E0)
+        && *reinterpret_cast<const float*>(obj + 0x41E4) <= WITHIN;
+}
+static uintptr_t g_towerLand, g_towerFly;
+extern "C" __declspec(naked) void TowerLandHook()
+{
+    __asm {
+        test  eax, eax
+        jnz   land
+        push  esi
+        call  TowerLanded
+        add   esp, 4
+        test  eax, eax
+        jnz   land
+        jmp   dword ptr [g_towerFly]
+    land:
+        push  0
+        jmp   dword ptr [g_towerLand]
+    }
+}
+static const uintptr_t VA_TOWER_LAND = 0x00B7FD47;
+static const uint8_t TOWER_LAND_ORIG[6] = { 0x85, 0xC0, 0x74, 0x19, 0x6A, 0x00 };
+static void InstallTowerLanding()
+{
+    if (!Matches("TowerLand", VA_TOWER_LAND, TOWER_LAND_ORIG, 6)) { Log("Tower jumps: signature does not match. Not applied."); return; }
+    g_towerLand = VA_TOWER_LAND + 6 + g_delta; g_towerFly = VA_TOWER_LAND + 4 + 0x19 + g_delta;
+    WriteJmp(VA_TOWER_LAND, reinterpret_cast<const void*>(&TowerLandHook), 6);
+    Log("Tower jumps: end at the wall as at 60 fps.");
+}
 static const uintptr_t VA_FALL_LIMIT = 0x00BDDC68;
 static const uint8_t FALL_LIMIT_ORIG[6] = { 0xD9, 0x82, 0x60, 0x01, 0x00, 0x00 };
 // FLD [-0.2], [-0.4], [-0.5] or [-0.25]; the character is in ESI (once in EBX). Every register is kept.
@@ -247,6 +285,7 @@ static void InstallGroundContact(const char* ini)
 {
     if (!GetPrivateProfileIntA("Fixes", "GroundFix", 1, ini)) { Log("Ground contact: off (GroundFix=0)."); return; }
     InstallGroundSnap();
+    InstallTowerLanding();
     bool ok = true;   // all or nothing: the counter alone is not enough
     for (const auto& s : GROUND_SITES) ok &= Matches(s.name, s.va, s.orig, s.len);
     if (!ok) { Log("Ground contact: signatures do not match. Not applied."); return; }

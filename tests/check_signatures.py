@@ -229,6 +229,7 @@ SITES.update({"SnapDone%X" % v: (v, bytes.fromhex("D95E5489992401 0000".replace(
 SITES.update({"SnapDone%X" % v: (v, bytes.fromhex(b)) for v, b in ((0xBF30E0, "D9442444D95E54"), (0x89F0B8, "D9442454D95B54"), (0x8A1953, "D9442414D95E54"), (0x8D37A3, "D9442414D95E54"))})
 SITES["SnapDone85C864"] = (0x85C864, bytes.fromhex("D95E54C7802401000000000000"))
 SITES["FallLimit"] = (0xBDDC68, bytes.fromhex("D98260010000"))
+SITES["TowerLand"] = (0xB7FD47, bytes.fromhex("85C074196A00"))
 # Ground contact (groundcontact.inl)
 SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
               "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),

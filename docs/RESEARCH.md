@@ -1634,6 +1634,14 @@ run stayed below 0.10, the limit is 0.135. **Patch** (part 6): the part of the l
 2026-12-31: he comes off at y 11.8 and 11.6, with F9 at 10.7 and 10.4. The smaller limit counts only after a frame of the run itself: a turn on stairs leaves 0.10 m, which the run closes
 in its first frame (he fell there in the first version; four turns on the same stairs were right afterwards).
 
+**Jumps in the tower run (R-00, reported in issue 4).** While he runs down the tower, "down" points to the wall. Two look-aheads wait for the end of a jump (action 0x39):
+- `0x00b7ade0` stops the fall when the wall is within the speed of one 1/60 s plus 41 mm, 0.24 m at 0.2 m per tick, at every frame rate;
+- `0x00b86ea0`, asked by `0x00b7fd30`, ends the jump. It does not turn its direction to the wall, so only a part of it counts: about 0.14 m.
+
+At 60 fps one step is 0.2 m and mostly jumps over the first distance. At a high frame rate the first always came first. He then hung 45 mm off the wall, 4 mm too far for the second: in a recording
+the end of the jump took up to 5.9 s (0.3 to 0.6 s at 60 fps), and a jump is only accepted after it. **Patch** (part 7, `0x00b7fd47`): the jump also ends when he falls or hangs within 0.14 m of
+the wall. Played on 2026-12-31: four jumps ended after 0.45 to 0.55 s.
+
 **Not a fault:** the slow motion after a part of METAL GEAR RAY is cut asks for 60 frames at rate 0.01 (`0x00ae9c45` -> `0x00b7ab80`) and is counted with the multiplier
 (`0x00bc27f1`): 1.0 s at every frame rate, as in the player's clip.
 
