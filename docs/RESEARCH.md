@@ -2066,3 +2066,15 @@ Reported in GitHub issue 24: the higher the resolution, the closer to the middle
 - **Patch** (`src/lockon.inl`, `[Display] LockOnScale`, default 1): both loads read our own values, 300 and 200 times the smaller of width / 1280 and height / 720, each frame. `tests/test_lockon.cpp`.
 - **Played at 1920x1200 (two clips, 2027-01-01):** the thin frame the game draws on the screen while aiming is exactly the box at 1280x720, grown with the picture. With the patch, enemies anywhere in that frame are
   locked on to. With `LockOnScale=0` an enemy inside the frame but outside the 300 x 200 pixels is not.
+
+## 68. Doors and falling rubble ran by frames (static + clips, 2027-01-01)
+
+Reported in GitHub issue 4 (2027-01-01) at 240 fps.
+- **Doors.** The time an animated object moves on in a frame comes from `0x00e22e70`: its rate / 60, or a fixed 1/60 second (`0x00e22e7b`) when flag 0x10 is set in the animation unit (`+0x94`). Only `DoorBehaviorBase`
+  sets that flag (`0x00409ea9` at its start, `0x00409123`), for every door, so that doors ignore slow motion. At 240 fps they played four times too fast. Checked on a clip: a door with an opening of 30 frames (0.5 s) opened
+  in about 0.13 s.
+- **Rubble at the end of the building run** (room `r406`, object `ba0d09`, 174 frames): the game treats it as a door too, so it has the same cause. At 240 fps it closed the
+  hole in about a quarter of a second (clip of the reporter); with the patch, at 360 fps, in about 1.5 seconds.
+- **Patch:** one row in `src/timers2.inl`: 1/60 times the frame multiplier (no slow motion in it, as in the original). `tests/test_moresteps.cpp` runs the game's own door code at 30 to 360 fps.
+- **Open:** uneven footsteps on grates: the floor is asked for per foot (`vt+0xf4` -> `0x00aa0c30`, probe `0x00a92b10` each frame, result one frame later), no frame step found in it; needs a recording. Lines in the loading
+  symbol: not found. "Odd elevator appearing": not looked at, the reporter is not sure it is a fault.

@@ -407,6 +407,21 @@ int main(int argc, char** argv)
         }
         g_ticksSlow = 1;
     }
+    // Doors (0xE22E70, flag 0x10): the game's own code with our constant, one second at several rates
+    {
+        TimeStep* door = nullptr;
+        for (const auto& c : VA_MORE_STEPS) if (c.va == 0xE22E7B) door = &g_moreSteps[c.step];
+        if (door->kind != kStep || IsMenuCode(0xE22E7B)) { ++bad; printf("FAIL doors: not a step of the game\n"); }
+        const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(&door->now));
+        memcpy(At<uint8_t>(0xE22E7D), &addr, 4);
+        static uint8_t unit[0x100]; unit[0x94] = 0x10; void* self = unit; const void* fn = At<uint8_t>(0xE22E70);
+        for (int fps : { 30, 60, 144, 240, 360 }) {
+            door->now = door->value * (60.0f / fps);   // as ScaleStep does for kStep
+            double frame = 0;
+            for (int i = 0; i < fps; ++i) { float r; __asm { mov ecx, self __asm call fn __asm fstp r } frame += r * 60.0; }
+            if (fabs(frame - 60) > 0.01) { ++bad; printf("FAIL doors at %d fps: %.2f animation frames a second\n", fps, frame); }
+        }
+    }
     printf(bad ? "%d failures\n" : "more steps: PASS\n", bad);
     return bad != 0;
 }

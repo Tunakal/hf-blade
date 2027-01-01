@@ -270,7 +270,7 @@ def _more():
     dice = [int(x, 16) for x in re.findall(r"0x([0-9A-F]{6})\b", t[t.index("VA_DICE[]"):])]
     return steps, stubs, dice
 MORE_STEPS, MORE_STUBS, DICE = _more()
-assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (521, 210, 1117)
+assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (522, 210, 1117)
 SITES.update({"DiceInt": (0xDDE2D0, bytes.fromhex("8B110FBF442408")), "DiceFloat": (0xDDE300, bytes.fromhex("518B01"))})
 # No code may be patched twice: ranges of all new sites against each other and against the older tables
 _R = sorted([(v, v + 6) for v, *_ in MORE_STEPS] + [(v, v + n) for v, n, *_ in MORE_STUBS] + [(v, v + 5) for v in DICE])
