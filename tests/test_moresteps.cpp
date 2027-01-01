@@ -301,7 +301,7 @@ int main(int argc, char** argv)
     printf("%u stubs equal to the game at 60 fps, %u checked at 240 fps\n", same, timed);
 
     // Special stubs: without a tick they must go on at the given place
-    struct { uint32_t va, target; } skips[] = { { 0x48E292, 0x48E2B2 }, { 0x618565, 0x618585 }, { 0xB2A575, 0xB2A595 }, { 0xCEC232, 0xCEC295 }, { 0xCC91B0, 0xCC91C3 }, { 0x9499B6, 0x9499C3 }, { 0xCD90E6, 0xCD90F1 } };
+    struct { uint32_t va, target; } skips[] = { { 0x48E292, 0x48E2B2 }, { 0x618565, 0x618585 }, { 0xB2A575, 0xB2A595 }, { 0xCEC232, 0xCEC2BB }, { 0xCC91B0, 0xCC91C3 }, { 0x9499B6, 0x9499C3 }, { 0xCD90E6, 0xCD90F1 } };
     for (const auto& k : skips) for (const auto& s : STUB_SITES) if (s.va == k.va) {
         uint8_t* t = At<uint8_t>(k.target); const uint8_t old[6] = { t[0], t[1], t[2], t[3], t[4], t[5] };
         static uint32_t hit; hit = 0; t[0] = 0xFF; t[1] = 0x05; const uint32_t at = uint32_t(uintptr_t(&hit)); uint8_t tail[1] = { 0xC3 }; uint8_t sv[8]; memcpy(sv, t, 8);
@@ -421,6 +421,27 @@ int main(int argc, char** argv)
             for (int i = 0; i < fps; ++i) { float r; __asm { mov ecx, self __asm call fn __asm fstp r } frame += r * 60.0; height += 0.25 * lift->now; }
             if (fabs(frame - 60) > 0.01 || fabs(height + 15) > 0.01) { ++bad; printf("FAIL doors and elevator at %d fps: %.2f animation frames, %.2f m\n", fps, frame, height); }
         }
+    }
+    // Fuel cells that light up one after another when the HUD switches on: the game's 0x00CEC200 with our counter stub, at 60 and 360 fps
+    {
+        const uint8_t* stub = nullptr; for (const auto& q : STUB_SITES) if (q.va == 0xCEC232) stub = code + q.stub;
+        static uint8_t nodes[8 * 0x400], parts[0x100], gauge[0x500];
+        *reinterpret_cast<uint8_t**>(parts + 0x7C) = nodes; *reinterpret_cast<int*>(parts + 0x80) = 8; *At<int>(0x1DC0880) = 6;
+        for (uintptr_t at : { 0xCEC296, 0xCEC2F4 }) *At<uint32_t>(at) = uint32_t(0x1DC0880 + g_delta);      // the code is not relocated here
+        const uint8_t none[] = { 0xC2, 0x08, 0x00 }; memcpy(At<uint8_t>(0xCDED00), none, sizeof none);       // starting an animation: nothing
+        uint8_t* p = At<uint8_t>(0xCEC232); const int32_t rel = int32_t(stub - (p + 5)); p[0] = 0xE8; memcpy(p + 1, &rel, 4); p[5] = 0x90;
+        void* self = gauge; const void* fn = At<uint8_t>(0xCEC200); int seen[2][8] = {};
+        for (int pass = 0; pass < 2; ++pass) {
+            const int per = pass ? 6 : 1;
+            memset(nodes, 0, sizeof nodes); memset(gauge, 0, sizeof gauge); *reinterpret_cast<uint8_t**>(gauge + 0x18) = parts; *reinterpret_cast<int*>(gauge + 0x1EC) = 1;
+            for (int i = 0; i < 6; ++i) *reinterpret_cast<int*>(gauge + 0x120 + i * 4) = i;
+            for (int f = 0; f < 24 * per; ++f) {
+                g_ticksSlow = g_counterStep = f % per == 0; __asm { pushad __asm mov ecx, self __asm call fn __asm popad }
+                for (int i = 1; i < 6; ++i) seen[pass][i] += *reinterpret_cast<int*>(nodes + i * 0x400 + 0x3B0) != 0;
+            }
+            for (int i = 1; i < 6; ++i) if (abs(seen[pass][i] - (24 - 4 * i + 1) * per) > per) { ++bad; printf("FAIL fuel cell %d lit for %d of %d pictures, expected %d\n", i, seen[pass][i], 24 * per, (24 - 4 * i + 1) * per); }
+        }
+        g_ticksSlow = g_counterStep = 1;
     }
     printf(bad ? "%d failures\n" : "more steps: PASS\n", bad);
     return bad != 0;

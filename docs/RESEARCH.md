@@ -2093,3 +2093,13 @@ Reported in GitHub issue 4: above 60 fps lines flash at the loading symbol. Seen
 - **Patch** (`src/uicurves.inl`, `[General] CounterFix`): angles of two keys at most 0.02 s apart that differ by more than 2 radians are not joined; the old angle stays until the next key, which is what 60 fps shows.
   About 30 HUD parts also change their place by more than 200 pixels within one frame. A first build held those too; taken out again, because no fault was seen from them.
   `tests/test_uicurves.cpp` runs the game's own function. Played at 360 fps: the lines are gone.
+
+## 70. Fuel cells did not light up one after another: a wrong jump of ours (clip + code + test, 2027-01-01)
+
+Seen by Tunahan at the start of a chapter, where the HUD switches on from 0%: with F9 the cells of the fuel bar light up from left to right within half a second. At 360 fps only the first and the last one did; the four
+between them came all at once a second later.
+- `0x00cec200` counts ticks at `+0x1f0` and shows the next cell every four; then it hides all cells behind the current one, whose number is in EDI.
+- **Cause: our stub of section 44 at `0x00cec232`.** Without a 60 Hz tick it went on at `0x00cec295`, where EDI is still 0, so every picture between two ticks hid all cells again. In the mod since 0.4.0.
+- **Patch** (`src/timers2.inl`): it goes to `0x00cec2bb` now, the end of the function. The other stubs that jump (`0x0048e292`, `0x00618565`, `0x00b2a575`, `0x00cc91b0`, `0x009499b6`, `0x00cd90e6`) were read again; their targets
+  use nothing that is set in between.
+- `tests/test_moresteps.cpp` had only checked that the stub reaches the expected place, and the expected place was wrong. It runs the whole function now: with the old jump each of the four cells is lit in 1 of 144 pictures.
