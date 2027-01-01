@@ -1516,6 +1516,7 @@ chapter without a fault (all sites matched); not every item was looked at, and w
 **BP count (corrected 2026-12-30):** `0x00cecb20` also returns its step, and `0x00d13c8a` adds that to the total beside the "+". Only the "+" was slowed down, so at 240 fps the total ran about
 4 times too far and jumped back at the end (seen in clips: +519 counted as 2008). The hook writes the step of this frame back now. `tests/test_moretimers.cpp` checks that both always add up.
 Played at 360 fps: 60 points a second, and total and "+" always add up (965137 + 153, 965202 + 88, 965290).
+
 **Taken out again (2026-12-30):** `0x00b3b07b` (em0010) was called a wait here. It counts the hits a soldier takes before he guards (section 63).
 
 **Left alone, with the reason:**
@@ -2080,7 +2081,7 @@ Reported in GitHub issue 4 (2027-01-01) at 240 fps.
   the whole scene, almost 4 seconds.
 - **Patch:** two rows in `src/timers2.inl`: 1/60 and -1.0 times the frame multiplier (no slow motion in it, as in the original). `tests/test_moresteps.cpp` runs the game's own door code at 30 to 360 fps.
 - **Open:** uneven footsteps on grates: the floor is asked for per foot (`vt+0xf4` -> `0x00aa0c30`, probe `0x00a92b10` each frame, result one frame later), no frame step found in it; needs a recording. Lines in the loading
-  symbol: section 69. "Odd elevator appearing": not looked at, the reporter is not sure it is a fault.
+  symbol: section 69. "Odd elevator appearing": no frame count found, not compared with 60 fps.
 
 ## 69. Lines flash at the loading symbol: interface curves that jump (data + code + clip, 2027-01-01)
 
@@ -2103,3 +2104,16 @@ between them came all at once a second later.
 - **Patch** (`src/timers2.inl`): it goes to `0x00cec2bb` now, the end of the function. The other stubs that jump (`0x0048e292`, `0x00618565`, `0x00b2a575`, `0x00cc91b0`, `0x009499b6`, `0x00cd90e6`) were read again; their targets
   use nothing that is set in between.
 - `tests/test_moresteps.cpp` had only checked that the stub reaches the expected place, and the expected place was wrong. It runs the whole function now: with the old jump each of the four cells is lit in 1 of 144 pictures.
+
+## 71. The result and ranking lists filled up by drawn frames (code + test, 2027-01-01)
+
+Reported in GitHub issue 24 as a guess: the speed of the ranking list depends on the frame rate. It does.
+- `cGameResult` and `cGameAllResult` build their lists in `0x00d09750` (result rows), `0x00d37800` (ranks, one every 5 frames) and `0x00cc5290` (the two columns at the side, one every 9 frames). All count drawn frames. The menus
+  run at 30 frames a second in the game, so a list takes 45 frames or 1.5 seconds; at 360 fps it took 0.13 seconds.
+- The counters have 16 bits (`+0x19a`, `+0xdc`). The sweeps of sections 34, 36 and 44 looked for 32-bit ones only.
+- **The chapter menu (X) does not show this:** it sets "complete at once" (`+0x632` of the result, `+0xa32` of the ranking). What a player sees there is another fault: the menu waits 3 frames (`0x009acfc4`) and fades the
+  screen in by 0.125 per frame (`0x009acf84` result, `0x009ad057` ranking, `0x009ad28d` chapter list). Recorded on 2027-01-01: with F9 the list fades in over about 0.27 s, at 360 fps it was simply there.
+- **Patch** (`[General] CounterFix`): the three list functions run once per original frame and the wait counts original frames (`src/resultscreens.inl`); the fades are three more rows of `src/timesteps.inl`.
+  `tests/test_resultscreens.cpp` runs the game's own code for the wait, two fades and two of the lists. Played on 2027-01-01: the chapter menu opens its screens as with F9. The row by row lists have not been seen in play.
+- **Other 8 and 16 bit counters:** in the menus the rest are numbers of a state or a selection. In the game code three count frames and are not patched: `0x00606266` (every 6 frames), and `0x00817673` with its copy
+  `0x00aeb06e` (15 and 30 frames of an enemy). What they do in play is not known.

@@ -230,6 +230,8 @@ SITES.update({"SnapDone%X" % v: (v, bytes.fromhex(b)) for v, b in ((0xBF30E0, "D
 SITES["SnapDone85C864"] = (0x85C864, bytes.fromhex("D95E54C7802401000000000000"))
 SITES["FallLimit"] = (0xBDDC68, bytes.fromhex("D98260010000"))
 SITES["TowerLand"] = (0xB7FD47, bytes.fromhex("85C074196A00"))
+SITES.update({"ResultRows": (0xD09750, bytes.fromhex("81EC6C010000")), "RankRow": (0xD37800, bytes.fromhex("83EC68568BF1")),   # resultscreens.inl
+              "RankBars": (0xCC5290, bytes.fromhex("80B9D900000000")), "MenuWait": (0x9ACFC4, bytes.fromhex("40894568E982070000"))})
 SITES["UiCurve"] = (0xCABFAD, bytes.fromhex("D84810D8400C"))   # uicurves.inl
 # Drawing memory of a frame (primheap.inl)
 SITES.update({"PrimSizes%X" % v: (v, bytes.fromhex("C744241000002800C744241400A03400C744241800B02000")) for v in (0xA521FC, 0xA53234)})
