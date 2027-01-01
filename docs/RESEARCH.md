@@ -2067,7 +2067,7 @@ Reported in GitHub issue 24: the higher the resolution, the closer to the middle
 - **Played at 1920x1200 (two clips, 2027-01-01):** the thin frame the game draws on the screen while aiming is exactly the box at 1280x720, grown with the picture. With the patch, enemies anywhere in that frame are
   locked on to. With `LockOnScale=0` an enemy inside the frame but outside the 300 x 200 pixels is not.
 
-## 68. Doors and falling rubble ran by frames (static + clips, 2027-01-01)
+## 68. Doors, falling rubble and the burning elevator ran by frames (static + clips, 2027-01-01)
 
 Reported in GitHub issue 4 (2027-01-01) at 240 fps.
 - **Doors.** The time an animated object moves on in a frame comes from `0x00e22e70`: its rate / 60, or a fixed 1/60 second (`0x00e22e7b`) when flag 0x10 is set in the animation unit (`+0x94`). Only `DoorBehaviorBase`
@@ -2075,6 +2075,9 @@ Reported in GitHub issue 4 (2027-01-01) at 240 fps.
   in about 0.13 s.
 - **Rubble at the end of the building run** (room `r406`, object `ba0d09`, 174 frames): the game treats it as a door too, so it has the same cause. At 240 fps it closed the
   hole in about a quarter of a second (clip of the reporter); with the patch, at 360 fps, in about 1.5 seconds.
-- **Patch:** one row in `src/timers2.inl`: 1/60 times the frame multiplier (no slow motion in it, as in the original). `tests/test_moresteps.cpp` runs the game's own door code at 30 to 360 fps.
+- **Burning elevator** (`Ba5000`, `0x00406280`): the time of the fall counts with the rate, the way does not: height -= speed once per frame (`0x00406302`), so at 240 fps four times as fast and as far. A scan of all code
+  that moves an object through its class functions (`vt+0x68`, `vt+0x6c`) found no second place. Clips: at 240 fps the platform was out of sight about 0.3 seconds after the blast; with the patch, at 360 fps, it is seen falling for
+  the whole scene, almost 4 seconds.
+- **Patch:** two rows in `src/timers2.inl`: 1/60 and -1.0 times the frame multiplier (no slow motion in it, as in the original). `tests/test_moresteps.cpp` runs the game's own door code at 30 to 360 fps.
 - **Open:** uneven footsteps on grates: the floor is asked for per foot (`vt+0xf4` -> `0x00aa0c30`, probe `0x00a92b10` each frame, result one frame later), no frame step found in it; needs a recording. Lines in the loading
   symbol: not found. "Odd elevator appearing": not looked at, the reporter is not sure it is a fault.
