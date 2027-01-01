@@ -2080,4 +2080,16 @@ Reported in GitHub issue 4 (2027-01-01) at 240 fps.
   the whole scene, almost 4 seconds.
 - **Patch:** two rows in `src/timers2.inl`: 1/60 and -1.0 times the frame multiplier (no slow motion in it, as in the original). `tests/test_moresteps.cpp` runs the game's own door code at 30 to 360 fps.
 - **Open:** uneven footsteps on grates: the floor is asked for per foot (`vt+0xf4` -> `0x00aa0c30`, probe `0x00a92b10` each frame, result one frame later), no frame step found in it; needs a recording. Lines in the loading
-  symbol: not found. "Odd elevator appearing": not looked at, the reporter is not sure it is a fault.
+  symbol: section 69. "Odd elevator appearing": not looked at, the reporter is not sure it is a fault.
+
+## 69. Lines flash at the loading symbol: interface curves that jump (data + code + clip, 2027-01-01)
+
+Reported in GitHub issue 4: above 60 fps lines flash at the loading symbol. Seen by Tunahan at its lower right corner; gone with F9. In a clip at 240 fps one picture has a vertical line there.
+- **Data.** Interface layouts (`.uid`): part 0x1B0 bytes, track 0x20 bytes (keys, count, channel, base, factor), key = float time in seconds, uint16 value. The symbol is `core0007.uid`. Part 10, the line at the
+  lower right, has a key every 1/60 second; its turn goes 180, -179.5, -178.1 ... degrees.
+- **Cause.** `0x00cabec0` takes the straight line between two keys. From 180 to -179.5 that sweeps through all angles. At 60 fps no picture falls between the two keys; at 360 fps five in a row do, once in every
+  half-second round.
+- **The same in the HUD:** `hud0530` (2 parts), `huda530` (2), `hud0513`, `hud0545` turn by about 180 or 360 degrees within one frame.
+- **Patch** (`src/uicurves.inl`, `[General] CounterFix`): angles of two keys at most 0.02 s apart that differ by more than 2 radians are not joined; the old angle stays until the next key, which is what 60 fps shows.
+  About 30 HUD parts also change their place by more than 200 pixels within one frame. A first build held those too; taken out again, because no fault was seen from them.
+  `tests/test_uicurves.cpp` runs the game's own function. Played at 360 fps: the lines are gone.

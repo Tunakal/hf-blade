@@ -2811,6 +2811,7 @@ static void InstallCrashGuards()
 #include "groundcontact.inl"
 #include "primheap.inl"
 #include "lockon.inl"
+#include "uicurves.inl"
 #include "easepow.inl"
 #include "cameraease.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
@@ -2985,6 +2986,7 @@ static void Install()
     InstallTimeSteps(ini);
     InstallIntCounters(ini);
     InstallUiCounters(ini);
+    InstallUiCurves(ini);
     InstallMoreTimers(ini);
     InstallGroundContact(ini);
     InstallEasePow(ini);
