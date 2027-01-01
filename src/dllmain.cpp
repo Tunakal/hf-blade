@@ -983,6 +983,7 @@ static void PhotoDraw();           // photomode.inl
 static void WeaponSwitchTick();    // weaponswitch.inl
 static void UiDiagTick();          // uidiag.inl
 static void PrimTick();            // primheap.inl
+static void LockOnTick();          // lockon.inl
 static void CheatTick();           // cheats.inl
 static void TracePads();           // after the .inl includes
 static void PadInputTick();        // padinput.inl
@@ -1177,6 +1178,7 @@ extern "C" void __cdecl LimiterHook()
     TraceInput();
     UiDiagTick();
     PrimTick();
+    LockOnTick();
     UpdateFrameScalars();
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
     UpdateRepeatTick(mode30);
@@ -2808,6 +2810,7 @@ static void InstallCrashGuards()
 #include "screeneffects.inl"
 #include "groundcontact.inl"
 #include "primheap.inl"
+#include "lockon.inl"
 #include "easepow.inl"
 #include "cameraease.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
@@ -2880,6 +2883,7 @@ static void Install()
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
     InstallPrimHeap(ini, g_renderW, g_renderH);
+    InstallLockOn(ini);
     if (g_displayOn) InstallMovieAspect();
     InstallTitleMovie(ini);
     if (g_displayOn) InstallViewFrustum();

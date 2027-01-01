@@ -232,6 +232,8 @@ SITES["FallLimit"] = (0xBDDC68, bytes.fromhex("D98260010000"))
 SITES["TowerLand"] = (0xB7FD47, bytes.fromhex("85C074196A00"))
 # Drawing memory of a frame (primheap.inl)
 SITES.update({"PrimSizes%X" % v: (v, bytes.fromhex("C744241000002800C744241400A03400C744241800B02000")) for v in (0xA521FC, 0xA53234)})
+# Homing missile lock-on (lockon.inl)
+LOCK_BOX = [(0xBC573A, 0x163CF90, 200.0), (0xBC5751, 0x163C7B0, 300.0)]   # FLD dword [k], value of k
 # Ground contact (groundcontact.inl)
 SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
               "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
@@ -443,6 +445,9 @@ try:
     print("Hooks of movespeed.inl: %d sites, %d wrong %s" % (len(MOVE_HOOKS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     bad = [hex(va) for va, x in MOVE_VALUES if read(pi.hProcess, va + delta, 4) != struct.pack("<f", x)]
     print("Values of the constants of movespeed.inl: %d, wrong %s %s" % (len(MOVE_VALUES), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
+    for va, k, x in LOCK_BOX:
+        got = read(pi.hProcess, va + delta, 6) + read(pi.hProcess, k + delta, 4); want = b"\xD9\x05" + struct.pack("<If", (k + delta) & 0xFFFFFFFF, x)
+        print("LockBox 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
     for va, k in LOOK_STEPS + WHEEL_TURN + SNAP_REACH:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want

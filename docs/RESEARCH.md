@@ -2052,3 +2052,14 @@ Reported in GitHub issues 4 and 24: with a box open over a menu, and in the cust
 - **Patch** (`src/primheap.inl`): above 1920x1080 the blocks for vertices and indices get the game's size times the number of pixels against 1080p, times 1.25, at most eight times the pixels. With twice the
   size the flicker was gone in chapter select, customize and collection; with the final size also in the ranking list, which needs the most (1,976,832 bytes). `tests/test_primheap.cpp`. `LogUiOrder=1` logs the use of each block every second and the game's messages.
 - Checked and not the cause: colour space, other threads on the device, the HUD aspect matrices (section 26), vertex data overwritten while in use.
+
+## 67. Homing missile lock-on is a box in pixels (static, 2027-01-01)
+
+Reported in GitHub issue 24: the higher the resolution, the closer to the middle an enemy has to be for the missile to lock on. A fault of the original game.
+- While a sub-weapon is aimed, `0x00bc54c0` asks `0x00c58180` for the targets in a box around the centre of the picture, with two fixed halves: 300.0 to the sides (`0x00bc5751`) and 200.0 up and down
+  (`0x00bc573a`). The targets come from `Camera::WorldToScreen` in pixels of the render size (`0x01f206dc`, `0x01f206e0`), and nothing scales the box. At 1280x720 it covers 47% x 56% of the picture, at
+  1920x1080 31% x 37%, at 2560x1440 23% x 28%. Only weapon type 6 keeps the target (handle at player `+0x26f0`): the homing missile.
+- The other target searches of the same kind (`0x00c58840`) use angles and do not depend on the size. The list also has a limit of 2000 pixels from the centre, far outside the box up to 3840x2160.
+- **Patch** (`src/lockon.inl`, `[Display] LockOnScale`, default 1): both loads read our own values, 300 and 200 times the smaller of width / 1280 and height / 720, each frame. `tests/test_lockon.cpp`.
+- **Played at 1920x1200 (two clips, 2027-01-01):** the thin frame the game draws on the screen while aiming is exactly the box at 1280x720, grown with the picture. With the patch, enemies anywhere in that frame are
+  locked on to. With `LockOnScale=0` an enemy inside the frame but outside the 300 x 200 pixels is not.
