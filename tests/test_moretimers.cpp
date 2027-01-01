@@ -66,11 +66,13 @@ static bool BarHold(bool hooked)   // true = the wait is over
     if (!eaxOk) { ++bad; printf("FAIL bar hook: EAX\n"); }
     return over != 0;
 }
+// The caller (0x00D13C61) adds the step that the function returns ([ESP+0x10], negated) to the total beside it: g_bpTotal
+static int g_bpTotal = 0, g_bpStart = 0;
 // One frame of the BP count: the game's step by size, then the hook at [ESP+0x10], the sign flag used like the game does
 static void BpFrame()
 {
     int edi0 = shown, a = abs(shown);
-    int step = a > 10000 ? 1111 : a > 1000 ? 111 : a > 100 ? 11 : 1, sign = 0, eaxOk = 0;
+    int step = a > 10000 ? 1111 : a > 1000 ? 111 : a > 100 ? 11 : 1, sign = 0, eaxOk = 0, used = 0;
     if (shown > 0) step = -step;
     __asm {
         push  edi
@@ -82,6 +84,8 @@ static void BpFrame()
         mov   eax, 0x1234
         call  BpRollHook
         sets  bl
+        mov   ecx, dword ptr [esp + 0x10]
+        mov   used, ecx
         add   esp, 0x14
         movzx ebx, bl
         mov   sign, ebx
@@ -94,7 +98,9 @@ static void BpFrame()
         pop   edi
     }
     if (!eaxOk || shown != edi0 || (sign != 0) != (shown < 0)) { ++bad; printf("FAIL BP hook: value or flags\n"); }
+    g_bpTotal -= used;
     if ((step < 0 && shown < 0) || (step > 0 && shown > 0)) shown = 0;
+    if (shown && g_bpTotal + shown != g_bpStart) { ++bad; printf("FAIL BP total: %d counted, %d left of %d\n", g_bpTotal, shown, g_bpStart); shown = 0; }
 }
 template <class F> static float Frames(float m, F frame)
 {
@@ -369,8 +375,8 @@ int main()
         printf("mult %.3f: Blade Mode %.1f, bar wait %.1f, BP", m, t, hold);
         if (fabsf(t - 10) > 1 || fabsf(hold - 45) > 1) { ++bad; printf(" FAIL"); }
         for (int bp : { 90, -90, 4321, -4321, 25000 }) {
-            shown = bp; const float g = Frames(1.0f, [] { BpFrame(); return shown == 0; });
-            shown = bp; const float h = Frames(m, [] { BpFrame(); return shown == 0; });
+            shown = g_bpStart = bp; g_bpTotal = 0; const float g = Frames(1.0f, [] { BpFrame(); return shown == 0; });
+            shown = bp; g_bpTotal = 0; const float h = Frames(m, [] { BpFrame(); return shown == 0; });
             printf(" %.0f/%.0f", h, g);
             if (fabsf(h - g) > 1) { ++bad; printf(" FAIL"); }
         }

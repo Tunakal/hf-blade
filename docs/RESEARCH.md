@@ -1513,6 +1513,9 @@ chapter without a fault (all sites matched); not every item was looked at, and w
 | HUD waits and blinks: part `0x00d2ac60`, item notice (180), `0x00d439c3`, `0x00d26xxx`, icon `0x00cd16f0`, `0x00cb5390`, bar roll-up, 5-frame hide, distance marker, hidden prompts, element trail, `0x00d2b0e9` (240) | `src/uicounters.inl`, `HUD_WAITS` in `src/moretimers.inl` | 1 | UI ticks |
 | HUD slides and fades: `0x00cb9c42`, `0x00cb9f42`, `0x00cba262`, `0x00cba588`, ten in `0x00cba780` and `0x00cbad20`, `0x00d26548`, customise menu `0x009c0284`, result panel `0x00d3941f` | `src/timesteps.inl`, `src/moretimers.inl` | 0.1, 0.0714, 1 | UI time |
 
+**BP count (corrected 2026-12-30):** `0x00cecb20` also returns its step, and `0x00d13c8a` adds that to the total beside the "+". Only the "+" was slowed down, so at 240 fps the total ran about
+4 times too far and jumped back at the end (seen in clips: +519 counted as 2008). The hook writes the step of this frame back now. `tests/test_moretimers.cpp` checks that both always add up.
+Played at 360 fps: 60 points a second, and total and "+" always add up (965137 + 153, 965202 + 88, 965290).
 **Taken out again (2026-12-30):** `0x00b3b07b` (em0010) was called a wait here. It counts the hits a soldier takes before he guards (section 63).
 
 **Left alone, with the reason:**
