@@ -254,6 +254,7 @@ static void UpdateMoreSteps();               // moresteps.inl
 static void UpdateStepSpeed();               // stepspeed.inl
 static void UpdateMoveSpeed();               // movespeed.inl
 static void UpdateTurnSpeed();               // turnspeed.inl
+static void UpdateGroundSnap();              // groundcontact.inl
 static void UpdateFrameScalars()
 {
     static double acc = 0.0, accDecay = 0.0, accSlow = 0.0;
@@ -297,6 +298,7 @@ static void UpdateFrameScalars()
     UpdateStepSpeed();
     UpdateMoveSpeed();
     UpdateTurnSpeed();
+    UpdateGroundSnap();
 }
 
 extern "C" {
@@ -556,6 +558,7 @@ static const uintptr_t VA_MODE_PICK = 0x00F9B776, VA_MODE_PICK_FOUND = 0x00F9B7D
 static const uintptr_t VA_MODE_FLAGS = 0x01F20668;   // int available[6], int refresh[6]
 static int g_screenHz = 60;
 static bool g_displayOn = false;   // our render size is active
+static int  g_renderW = 0, g_renderH = 0;
 extern "C" { uintptr_t g_modeFound = 0; }
 
 extern "C" void __cdecl ModePick(float* refresh)
@@ -642,6 +645,7 @@ static void InstallDisplay(const char* ini)
     Log("Display: 1920x1080 option -> %dx%d, camera aspect %.4f, letterbox off.", width, height, aspect);
     InstallModePick();
     g_displayOn = true;
+    g_renderW = width; g_renderH = height;
     if (GetPrivateProfileIntA("Display", "VertPlusFov", 1, ini)) {
         g_fovAspect = aspect;
         g_fovK = aspect < 16.0f / 9.0f ? (16.0f / 9.0f) / aspect : 1.0f;
@@ -978,6 +982,8 @@ static void PhotoTick(float dt);   // photomode.inl
 static void PhotoDraw();           // photomode.inl
 static void WeaponSwitchTick();    // weaponswitch.inl
 static void UiDiagTick();          // uidiag.inl
+static void PrimTick();            // primheap.inl
+static void LockOnTick();          // lockon.inl
 static void CheatTick();           // cheats.inl
 static void TracePads();           // after the .inl includes
 static void PadInputTick();        // padinput.inl
@@ -1171,6 +1177,8 @@ extern "C" void __cdecl LimiterHook()
     TraceState();
     TraceInput();
     UiDiagTick();
+    PrimTick();
+    LockOnTick();
     UpdateFrameScalars();
     const bool mode30 = *At<int>(VA_RATE_MODE) == 1;
     UpdateRepeatTick(mode30);
@@ -2801,6 +2809,9 @@ static void InstallCrashGuards()
 #include "turnspeed.inl"
 #include "screeneffects.inl"
 #include "groundcontact.inl"
+#include "primheap.inl"
+#include "lockon.inl"
+#include "uicurves.inl"
 #include "easepow.inl"
 #include "cameraease.inl"
 static void LogLumaStats() { Log("  eye adaptation: %d reads, %.2f ms each", g_lumaReads, g_lumaReads ? g_lumaMs / g_lumaReads : 0.0); g_lumaReads = 0; g_lumaMs = 0; }
@@ -2872,6 +2883,8 @@ static void Install()
     InstallFullscreenRate(ini);
     InstallVertPlus();
     if (g_displayOn) InstallHudAspect(ini);
+    InstallPrimHeap(ini, g_renderW, g_renderH);
+    InstallLockOn(ini);
     if (g_displayOn) InstallMovieAspect();
     InstallTitleMovie(ini);
     if (g_displayOn) InstallViewFrustum();
@@ -2973,6 +2986,7 @@ static void Install()
     InstallTimeSteps(ini);
     InstallIntCounters(ini);
     InstallUiCounters(ini);
+    InstallUiCurves(ini);
     InstallMoreTimers(ini);
     InstallGroundContact(ini);
     InstallEasePow(ini);

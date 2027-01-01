@@ -67,6 +67,23 @@ static const uintptr_t VA_BULLET_POW_FREE_CALLS[] = { 0x00ADB84C };     // share
 static const uintptr_t VA_ANGLE_POW_CALLS[] = { 0x00B00A90 };           // share = 0.3 ^ step
 static const uintptr_t VA_SLERP_CALLS[] = { 0x0089907B, 0x008D1AD5, 0x00C00481 };     // share grows with the animation
 
+// Enemies and players: 0x00A984B0 (vt+0x308), thiscall (share, smallest angle, largest angle, offset), scales the share and the largest angle by the
+// step itself. These 84 callers pass a largest angle * [ESI+0x910]: both Armstrongs (most of their attacks), RAY, some others, one move of Raiden.
+static const uintptr_t VA_LIMIT_FLD[] = {      // FLD [ESI+0x910]
+    0x005AB4EB, 0x005AB5F9, 0x005AB6FF, 0x005B29D1, 0x005B2AB1, 0x005B2C80, 0x005B2E50, 0x005B2F4C, 0x005B3034,
+    0x005B85A9, 0x005B87F0, 0x005B8878, 0x005B89A8, 0x005B8AD8, 0x005B8C08, 0x005B8D38, 0x005B8F5D, 0x005B8FA6,
+    0x005B9008, 0x005B9501, 0x005B968F, 0x005B9949, 0x005B9A4C, 0x005B9B3C, 0x005B9BA8, 0x005B9D8F, 0x005BA10D,
+    0x005BA152, 0x005BA3DB, 0x005BA7B0, 0x005BA804, 0x005BA992, 0x005BAAC8, 0x005BFD67, 0x005BFDAC, 0x005C0553,
+    0x006A4DB6, 0x006A58F0, 0x006BC5C2, 0x006BC906, 0x0080BD6B, 0x008128BC, 0x0084015B, 0x00840269, 0x008452C1,
+    0x008453A1, 0x00845570, 0x00845740, 0x0084583C, 0x00845924, 0x008492D3, 0x00849526, 0x00849A10, 0x00849B34,
+    0x00849C60, 0x00849D90, 0x00849EC0, 0x0084A02F, 0x0084A078, 0x0084A1A0, 0x0084A6C6, 0x0084A9B2, 0x0084AAD8,
+    0x0084ADE1, 0x0084B27C, 0x0084B3A7, 0x0084B4D0, 0x0084B5EF, 0x0084B96D, 0x0084B9B2, 0x0084BC5B, 0x0084C030,
+    0x0084C084, 0x0084C212, 0x0084C348, 0x0085260F, 0x00852654, 0x00852F02, 0x00AEC3A8, 0x00AF4C96, 0x00BA2B71,
+};
+static const uintptr_t VA_LIMIT_FMUL[] = {     // FMUL [ESI+0x910]
+    0x005B957A, 0x0084A751, 0x0084B174,
+};
+
 static float TurnShare(float k) { return g_camScale == 1.0f || k <= 0.0f || k >= 1.0f ? k : 1.0f - powf(1.0f - k, g_camScale); }
 static float WithoutStep(float p) { return g_camScale == 1.0f || p <= 0.0f ? p : powf(p, 1.0f / g_camScale); }     // k ^ step -> k at 60 fps
 
@@ -111,6 +128,15 @@ template <size_t N> static unsigned TurnCalls(const uintptr_t (&sites)[N], uintp
     return n;
 }
 
+template <size_t N> static unsigned TurnLimits(const uintptr_t (&sites)[N], uint8_t op, uint8_t modrm, void (*stub)())
+{
+    unsigned n = 0;
+    const uint8_t code[6] = { op, modrm, 0x10, 0x09, 0x00, 0x00 };
+    for (uintptr_t va : sites)
+        if (Matches("TurnLimit", va, code, sizeof code)) { WriteCall(va, reinterpret_cast<const void*>(stub), sizeof code); ++n; }
+    return n;
+}
+
 static void InstallTurnSpeed(const char* ini)
 {
     if (!GetPrivateProfileIntA("Fixes", "EnemyTimingFix", 1, ini) || !GetPrivateProfileIntA("Fixes", "TurnSpeedFix", 1, ini)) return;
@@ -130,5 +156,8 @@ static void InstallTurnSpeed(const char* ini)
     n += TurnCalls(VA_BULLET_POW_FREE_CALLS, VA_BULLET_TURN, reinterpret_cast<const void*>(&BulletTurnPowFree));
     n += TurnCalls(VA_ANGLE_POW_CALLS, VA_ANGLE_TURN, reinterpret_cast<const void*>(&AngleTurnPow));
     n += TurnCalls(VA_SLERP_CALLS, VA_SLERP, reinterpret_cast<const void*>(&SlerpShare));
-    Log("Turning towards a target in real time: %u of %u corrected.", n, unsigned(_countof(TURN_SITES) + _countof(VA_BULLET_TURN_CALLS) + 6));
+    n += TurnLimits(VA_LIMIT_FLD, 0xD9, 0x86, &FldStepNoMult);        // stepspeed.inl
+    n += TurnLimits(VA_LIMIT_FMUL, 0xD8, 0x8E, &FmulStepNoMult);
+    Log("Turning towards a target in real time: %u of %u corrected.", n,
+        unsigned(_countof(TURN_SITES) + _countof(VA_BULLET_TURN_CALLS) + 6 + _countof(VA_LIMIT_FLD) + _countof(VA_LIMIT_FMUL)));
 }

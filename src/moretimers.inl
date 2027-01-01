@@ -56,6 +56,7 @@ extern "C" __declspec(naked) void BarHoldHook()
 
 // BP gained or spent, shown on the HUD (0x00CECB20): every frame a step of 1, 11, 111 or 1111 goes from [0x01DC08A8] until it is 0.
 // "ADD EDI, [ESP+0x10]; MOV [0x01DC08A8], EDI": the flags of the ADD are used after the MOV.
+// The function returns the step, and 0x00D13C8A adds it to the total beside it, so the step itself has to be the one of this frame.
 static const uintptr_t VA_BP_ROLL[] = { 0x00CECC18, 0x00CECC75 };
 static const uintptr_t VA_BP_SHOWN = 0x01DC08A8;
 extern "C" { uintptr_t g_bpShown = 0; }
@@ -65,6 +66,7 @@ extern "C" __declspec(naked) void BpRollHook()
         push  eax
         mov   eax, dword ptr [esp + 0x18]
         imul  eax, dword ptr [g_counterStep]
+        mov   dword ptr [esp + 0x18], eax
         add   edi, eax
         mov   eax, dword ptr [g_bpShown]
         mov   dword ptr [eax], edi

@@ -1513,6 +1513,9 @@ chapter without a fault (all sites matched); not every item was looked at, and w
 | HUD waits and blinks: part `0x00d2ac60`, item notice (180), `0x00d439c3`, `0x00d26xxx`, icon `0x00cd16f0`, `0x00cb5390`, bar roll-up, 5-frame hide, distance marker, hidden prompts, element trail, `0x00d2b0e9` (240) | `src/uicounters.inl`, `HUD_WAITS` in `src/moretimers.inl` | 1 | UI ticks |
 | HUD slides and fades: `0x00cb9c42`, `0x00cb9f42`, `0x00cba262`, `0x00cba588`, ten in `0x00cba780` and `0x00cbad20`, `0x00d26548`, customise menu `0x009c0284`, result panel `0x00d3941f` | `src/timesteps.inl`, `src/moretimers.inl` | 0.1, 0.0714, 1 | UI time |
 
+**BP count (corrected 2026-12-30):** `0x00cecb20` also returns its step, and `0x00d13c8a` adds that to the total beside the "+". Only the "+" was slowed down, so at 240 fps the total ran about
+4 times too far and jumped back at the end (seen in clips: +519 counted as 2008). The hook writes the step of this frame back now. `tests/test_moretimers.cpp` checks that both always add up.
+Played at 360 fps: 60 points a second, and total and "+" always add up (965137 + 153, 965202 + 88, 965290).
 **Taken out again (2026-12-30):** `0x00b3b07b` (em0010) was called a wait here. It counts the hits a soldier takes before he guards (section 63).
 
 **Left alone, with the reason:**
@@ -1612,6 +1615,35 @@ bumpy slope there were 34 to 56 falls in 20 s at 240 fps, and the same number as
 
 **Checks.** `tests/test_groundcontact.cpp` runs the hooks at six frame rates. Played on 2026-12-23 with a target of 360 fps: in a 23 s recording on the same beach
 the repeated floating and landing did not occur; the missile jumps and the tower run went through. Whether the reported trouble in the tower run came from these places is not known.
+
+**Running off steep ground (reported in issue 4 for 0.4.3, 2026-12-31).** The character is put on the ground below him twice per frame, not per 1/60 s:
+- `0x00c06b51`, in the run and the ninja run (actions 2, 3, 0x47, flag `+0x3B68`) on surfaces with the attribute 0x30000000 (`+0x3B64`): up to 0.2 m;
+- `0x00bf3082`, in the pass between the update and the physics step, only in the ninja run (`+0xBF0`, set by `DashStatePl0010` `0x00bdd54e`): up to 0.5 m.
+
+The physics step then adds the same way again: with the flag `+0x118` of the proxy (also set by the ninja run) and no support, `0x008e9b46` lowers the vertical speed by the length of the
+whole move. At 60 fps a step on a steep rock is longer than 0.5 m, so he comes off it and falls. At 240 fps the steps are short enough: he sticks to the rock and goes down along it, measured
+up to 76 m/s at the start of R-07. Stepping off slowly falls the same at both rates (0.59 m/s per tick each second in six falls).
+Copies: first snap Sam and Wolf `0x00abb852`, Sam in one place with 0.4 m (`0x0085c810`); second snap Sam `0x0089f06f` (0.5 m), Wolf `0x008a190e` and `0x008d375e` (0.25 m).
+
+**Patch** (`groundcontact.inl` part 5, `GroundFix`): both snaps together may take him down by their largest way within the last 1/60 s. The physics step needs no change, it is proportional to
+them. A step down is still taken in one frame, so stairs do not start a fall; while he goes up, only the share of one frame counts. `tests/test_groundcontact.cpp` runs down a steep rock, a
+slope and stairs. A first version limited only the first snap and was not enough; a second one tried again in the frame after a miss, now the next try is 1/60 s later.
+Not enough either on the steep side: the fall itself did not start.
+
+**The fall check.** `DashStatePl0010` ends the ninja run in a fall when he is not supported and more than 0.5 m are measured below him at the start of a frame (`0x00bddc4b`, height `+0x41E4`
+from `0x00b95720`, limit at `+0x160` of the player's parameters). Standing gives 0.35 to 0.37. On the same line of the rock (normal y 0.35) one step left a gap of 0.19 m at 60 fps, which is a
+fall, and 0.05 m at 200 fps, which never was one: the gap grows with the length of the step, the limit does not. Divided by the step both are 0.15 to 0.2; about 7000 other values of the ninja
+run stayed below 0.10, the limit is 0.135. **Patch** (part 6): the part of the limit above his radius is multiplied by the length of the step that made the gap (`0x00bddc68`). Played on
+2026-12-31: he comes off at y 11.8 and 11.6, with F9 at 10.7 and 10.4. The smaller limit counts only after a frame of the run itself: a turn on stairs leaves 0.10 m, which the run closes
+in its first frame (he fell there in the first version; four turns on the same stairs were right afterwards).
+
+**Jumps in the tower run (R-00, reported in issue 4).** While he runs down the tower, "down" points to the wall. Two look-aheads wait for the end of a jump (action 0x39):
+- `0x00b7ade0` stops the fall when the wall is within the speed of one 1/60 s plus 41 mm, 0.24 m at 0.2 m per tick, at every frame rate;
+- `0x00b86ea0`, asked by `0x00b7fd30`, ends the jump. It does not turn its direction to the wall, so only a part of it counts: about 0.14 m.
+
+At 60 fps one step is 0.2 m and mostly jumps over the first distance. At a high frame rate the first always came first. He then hung 45 mm off the wall, 4 mm too far for the second: in a recording
+the end of the jump took up to 5.9 s (0.3 to 0.6 s at 60 fps), and a jump is only accepted after it. **Patch** (part 7, `0x00b7fd47`): the jump also ends when he falls or hangs within 0.14 m of
+the wall. Played on 2026-12-31: four jumps ended after 0.45 to 0.55 s.
 
 **Not a fault:** the slow motion after a part of METAL GEAR RAY is cut asks for 60 frames at rate 0.01 (`0x00ae9c45` -> `0x00b7ab80`) and is counted with the multiplier
 (`0x00bc27f1`): 1.0 s at every frame rate, as in the player's clip.
@@ -1783,6 +1815,12 @@ The game turns things with a few helpers that take a share of the angle that is 
 - **Patch:** `src/turnspeed.inl`, 143 constants and 40 calls, `[Fixes] TurnSpeedFix` (needs `EnemyTimingFix`). Shares become `1 - (1 - k) ^ m`, constant limits `k * m`, limits
   with the step twice are divided by `m`. Slow motion is not touched. The tables come from `turngen.py` (not published), which walks back from each call to the constant.
   `tests/test_turnspeed.cpp` turns characters and missiles at 60, 120, 240 and 360 fps.
+- **Armstrong turns too slowly (reported in issue 4 for 0.4.3, 2026-12-31).** The helper that most enemies and the players use, `0x00a984b0` (vt+0x308: share, smallest angle,
+  largest angle, offset), multiplies the share and the largest angle by the object's rate. 84 of its about 1300 callers pass `limit * [obj+0x910]`, so the limit had the step twice: a
+  quarter of the turn at 240 fps. 37 are Armstrong's (Em0700), 38 the DLC Armstrong's (Emc700, `0x0084014c` to `0x00852ef3`), the others are in RAY (`0x00aec399`), a few more enemies and one
+  move of Raiden (`0x00ba2b5a`). In the reporter's clips the grab follows Raiden at 60 fps and runs past him at 240. These loads now give the step without the multiplier
+  (`FldStepNoMult`, `FmulStepNoMult`), slow motion as in the game. No other helper that applies the step itself gets a value with the step in it.
+  Played on 2026-12-31 at about 190 fps: he turns with Raiden again. The DLC fight was not played.
 - **Left alone:** `0x004ef95c`, whose result does not seem to be fed back. Played on 2026-12-23: nothing wrong seen.
 
 ## 55. Switches for film grain and the Ripper Mode and Blade Mode glow (static, 2026-12-24)
@@ -2003,3 +2041,65 @@ poll (`0x00ddb430`) then. Photo mode still needs the limiter hook.
 
 **Played** on 2026-12-30, 15 minutes at 140 to 250 fps (soldiers, Monsoon): 1,762 rolls, 882 of them repeats. Nearly all repeats came in one stretch of 8 seconds (74% of the rolls there). In these
 fights most decisions are rolled once per action, so the difference is smaller than the number of patched places suggests. The other parts of this section are not played yet.
+
+## 66. Menus that flicker above 1080p: the frame's drawing memory is full (static + log, 2027-01-01)
+
+Reported in GitHub issues 4 and 24: with a box open over a menu, and in the customize, collection and ranking screens, rows and buttons turn dark from one frame to the next at 2560x1440.
+- **The parts are missing, not drawn wrong.** Recording everything 150 frames were drawn with (states, samplers, constants) showed no difference in any state. The number of parts did differ: 320, 340 or 369 on
+  the same screen. From some point on the quads were gone and only texts followed. What shows is the picture under them.
+- **Cause.** Interface parts, texts and effects of a frame take their room from three blocks of fixed size, each split in two for two frames: objects 0x280000, vertices 0x34A000, indices 0x20B000 bytes
+  (`0x00a521fc` and `0x00a53234` -> `0x00eaf5e0` -> `0x00fa6050`; current blocks at `0x01edd490`, `494`, `498`). When one is full the part is skipped; the messages for it go to an empty function
+  (`0x00dd5650`). At 2560x1440 with a box open 1,749,984 bytes of vertices were used, the block has 1,724,416. 1.63 MB of that are there as soon as the 3D picture behind the menu is drawn. That part is taken to grow
+  with the number of pixels (not measured at other sizes). The game itself offers 1920x1080 at most.
+- A chapter and difficulty without a result table has fewer parts and did not flicker, which was the hint.
+- **Patch** (`src/primheap.inl`): above 1920x1080 the blocks for vertices and indices get the game's size times the number of pixels against 1080p, times 1.25, at most eight times the pixels. With twice the
+  size the flicker was gone in chapter select, customize and collection; with the final size also in the ranking list, which needs the most (1,976,832 bytes). `tests/test_primheap.cpp`. `LogUiOrder=1` logs the use of each block every second and the game's messages.
+- Checked and not the cause: colour space, other threads on the device, the HUD aspect matrices (section 26), vertex data overwritten while in use.
+
+## 67. Homing missile lock-on is a box in pixels (static, 2027-01-01)
+
+Reported in GitHub issue 24: the higher the resolution, the closer to the middle an enemy has to be for the missile to lock on. A fault of the original game.
+- While a sub-weapon is aimed, `0x00bc54c0` asks `0x00c58180` for the targets in a box around the centre of the picture, with two fixed halves: 300.0 to the sides (`0x00bc5751`) and 200.0 up and down
+  (`0x00bc573a`). The targets come from `Camera::WorldToScreen` in pixels of the render size (`0x01f206dc`, `0x01f206e0`), and nothing scales the box. At 1280x720 it covers 47% x 56% of the picture, at
+  1920x1080 31% x 37%, at 2560x1440 23% x 28%. Only weapon type 6 keeps the target (handle at player `+0x26f0`): the homing missile.
+- The other target searches of the same kind (`0x00c58840`) use angles and do not depend on the size. The list also has a limit of 2000 pixels from the centre, far outside the box up to 3840x2160.
+- **Patch** (`src/lockon.inl`, `[Display] LockOnScale`, default 1): both loads read our own values, 300 and 200 times the smaller of width / 1280 and height / 720, each frame. `tests/test_lockon.cpp`.
+- **Played at 1920x1200 (two clips, 2027-01-01):** the thin frame the game draws on the screen while aiming is exactly the box at 1280x720, grown with the picture. With the patch, enemies anywhere in that frame are
+  locked on to. With `LockOnScale=0` an enemy inside the frame but outside the 300 x 200 pixels is not.
+
+## 68. Doors, falling rubble and the burning elevator ran by frames (static + clips, 2027-01-01)
+
+Reported in GitHub issue 4 (2027-01-01) at 240 fps.
+- **Doors.** The time an animated object moves on in a frame comes from `0x00e22e70`: its rate / 60, or a fixed 1/60 second (`0x00e22e7b`) when flag 0x10 is set in the animation unit (`+0x94`). Only `DoorBehaviorBase`
+  sets that flag (`0x00409ea9` at its start, `0x00409123`), for every door, so that doors ignore slow motion. At 240 fps they played four times too fast. Checked on a clip: a door with an opening of 30 frames (0.5 s) opened
+  in about 0.13 s.
+- **Rubble at the end of the building run** (room `r406`, object `ba0d09`, 174 frames): the game treats it as a door too, so it has the same cause. At 240 fps it closed the
+  hole in about a quarter of a second (clip of the reporter); with the patch, at 360 fps, in about 1.5 seconds.
+- **Burning elevator** (`Ba5000`, `0x00406280`): the time of the fall counts with the rate, the way does not: height -= speed once per frame (`0x00406302`), so at 240 fps four times as fast and as far. A scan of all code
+  that moves an object through its class functions (`vt+0x68`, `vt+0x6c`) found no second place. Clips: at 240 fps the platform was out of sight about 0.3 seconds after the blast; with the patch, at 360 fps, it is seen falling for
+  the whole scene, almost 4 seconds.
+- **Patch:** two rows in `src/timers2.inl`: 1/60 and -1.0 times the frame multiplier (no slow motion in it, as in the original). `tests/test_moresteps.cpp` runs the game's own door code at 30 to 360 fps.
+- **Open:** uneven footsteps on grates: the floor is asked for per foot (`vt+0xf4` -> `0x00aa0c30`, probe `0x00a92b10` each frame, result one frame later), no frame step found in it; needs a recording. Lines in the loading
+  symbol: section 69. "Odd elevator appearing": not looked at, the reporter is not sure it is a fault.
+
+## 69. Lines flash at the loading symbol: interface curves that jump (data + code + clip, 2027-01-01)
+
+Reported in GitHub issue 4: above 60 fps lines flash at the loading symbol. Seen by Tunahan at its lower right corner; gone with F9. In a clip at 240 fps one picture has a vertical line there.
+- **Data.** Interface layouts (`.uid`): part 0x1B0 bytes, track 0x20 bytes (keys, count, channel, base, factor), key = float time in seconds, uint16 value. The symbol is `core0007.uid`. Part 10, the line at the
+  lower right, has a key every 1/60 second; its turn goes 180, -179.5, -178.1 ... degrees.
+- **Cause.** `0x00cabec0` takes the straight line between two keys. From 180 to -179.5 that sweeps through all angles. At 60 fps no picture falls between the two keys; at 360 fps five in a row do, once in every
+  half-second round.
+- **The same in the HUD:** `hud0530` (2 parts), `huda530` (2), `hud0513`, `hud0545` turn by about 180 or 360 degrees within one frame.
+- **Patch** (`src/uicurves.inl`, `[General] CounterFix`): angles of two keys at most 0.02 s apart that differ by more than 2 radians are not joined; the old angle stays until the next key, which is what 60 fps shows.
+  About 30 HUD parts also change their place by more than 200 pixels within one frame. A first build held those too; taken out again, because no fault was seen from them.
+  `tests/test_uicurves.cpp` runs the game's own function. Played at 360 fps: the lines are gone.
+
+## 70. Fuel cells did not light up one after another: a wrong jump of ours (clip + code + test, 2027-01-01)
+
+Seen by Tunahan at the start of a chapter, where the HUD switches on from 0%: with F9 the cells of the fuel bar light up from left to right within half a second. At 360 fps only the first and the last one did; the four
+between them came all at once a second later.
+- `0x00cec200` counts ticks at `+0x1f0` and shows the next cell every four; then it hides all cells behind the current one, whose number is in EDI.
+- **Cause: our stub of section 44 at `0x00cec232`.** Without a 60 Hz tick it went on at `0x00cec295`, where EDI is still 0, so every picture between two ticks hid all cells again. In the mod since 0.4.0.
+- **Patch** (`src/timers2.inl`): it goes to `0x00cec2bb` now, the end of the function. The other stubs that jump (`0x0048e292`, `0x00618565`, `0x00b2a575`, `0x00cc91b0`, `0x009499b6`, `0x00cd90e6`) were read again; their targets
+  use nothing that is set in between.
+- `tests/test_moresteps.cpp` had only checked that the stub reaches the expected place, and the expected place was wrong. It runs the whole function now: with the old jump each of the four cells is lit in 1 of 144 pictures.

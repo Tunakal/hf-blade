@@ -223,6 +223,18 @@ SITES.update({"PieceWait958": (0x5DDA23, bytes.fromhex("D8E1D99658090000")), "Pi
               "MarkerWait": (0xD01806, bytes.fromhex("FF466C39466C")), "MenuFade": (0x9C0284, bytes.fromhex("D9E8DCC1D9C9")),
               "PromptHide": (0xD3E09C, bytes.fromhex("291D")), "WaitExit": (0xB3B077, bytes.fromhex("33C05EC3")),
               "PanelStep": (0xD39425, bytes.fromhex("DCC9D9E8D8D2DFE0F6C4417506DDDAD9C1D9CAD9C3D8A604010000D9E1DECAD8D1DFE0F6C4417506DDD9D9C0D9C9"))})
+# Ground snap (groundcontact.inl): FLD of the largest way, and the stores after a hit
+SNAP_REACH = [(0xC06BFE, 0x163D300), (0xABB852, 0x163D300), (0x85C810, 0x163DB10), (0xBF3097, 0x163D154), (0x89F06F, 0x163D154), (0x8A190E, 0x1641BA8), (0x8D375E, 0x1641BA8)]
+SITES.update({"SnapDone%X" % v: (v, bytes.fromhex("D95E5489992401 0000".replace(" ", ""))) for v in (0xC06C51, 0xABB8A5)})
+SITES.update({"SnapDone%X" % v: (v, bytes.fromhex(b)) for v, b in ((0xBF30E0, "D9442444D95E54"), (0x89F0B8, "D9442454D95B54"), (0x8A1953, "D9442414D95E54"), (0x8D37A3, "D9442414D95E54"))})
+SITES["SnapDone85C864"] = (0x85C864, bytes.fromhex("D95E54C7802401000000000000"))
+SITES["FallLimit"] = (0xBDDC68, bytes.fromhex("D98260010000"))
+SITES["TowerLand"] = (0xB7FD47, bytes.fromhex("85C074196A00"))
+SITES["UiCurve"] = (0xCABFAD, bytes.fromhex("D84810D8400C"))   # uicurves.inl
+# Drawing memory of a frame (primheap.inl)
+SITES.update({"PrimSizes%X" % v: (v, bytes.fromhex("C744241000002800C744241400A03400C744241800B02000")) for v in (0xA521FC, 0xA53234)})
+# Homing missile lock-on (lockon.inl)
+LOCK_BOX = [(0xBC573A, 0x163CF90, 200.0), (0xBC5751, 0x163C7B0, 300.0)]   # FLD dword [k], value of k
 # Ground contact (groundcontact.inl)
 SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
               "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
@@ -259,7 +271,7 @@ def _more():
     dice = [int(x, 16) for x in re.findall(r"0x([0-9A-F]{6})\b", t[t.index("VA_DICE[]"):])]
     return steps, stubs, dice
 MORE_STEPS, MORE_STUBS, DICE = _more()
-assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (521, 210, 1117)
+assert (len(MORE_STEPS), len(MORE_STUBS), len(DICE)) == (523, 210, 1117)
 SITES.update({"DiceInt": (0xDDE2D0, bytes.fromhex("8B110FBF442408")), "DiceFloat": (0xDDE300, bytes.fromhex("518B01"))})
 # No code may be patched twice: ranges of all new sites against each other and against the older tables
 _R = sorted([(v, v + 6) for v, *_ in MORE_STEPS] + [(v, v + n) for v, n, *_ in MORE_STUBS] + [(v, v + 5) for v in DICE])
@@ -335,7 +347,15 @@ def _turns():
 TURN_CONSTS, TURN_CALLS = _turns()
 assert (len(TURN_CONSTS), len(TURN_CALLS)) == (143, 40)
 SITES.update({"TurnCall%X" % v: (v, b"\xE8" + struct.pack("<i", t - (v + 5))) for v, t in TURN_CALLS.items()})
-_T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_CALLS])
+def _limits():   # 0x00A984B0: callers whose largest angle has the step already
+    import os, re
+    t = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "turnspeed.inl"), encoding="utf-8").read()
+    return [(int(v, 16), code) for n, code in (("FLD", "D98610090000"), ("FMUL", "D88E10090000"))
+            for v in re.findall(r"0x(00[0-9A-F]{6}),", t[t.index("VA_LIMIT_%s[] = {" % n):].split("};")[0])]
+TURN_LIMITS = _limits()
+assert len(TURN_LIMITS) == 84
+SITES.update({"TurnLimit%X" % v: (v, bytes.fromhex(c)) for v, c in TURN_LIMITS})
+_T = sorted([(v[0], v[0] + 6) for v in TURN_CONSTS] + [(v, v + 5) for v in TURN_CALLS] + [(v, v + 6) for v, _ in TURN_LIMITS])
 assert all(a[1] <= b[0] for a, b in zip(_T, _T[1:]))
 assert not [(a, b) for a in _T for b in _ALL + _M if a[0] < b[1] and b[0] < a[1]]
 MOVE_CONSTS += TURN_CONSTS
@@ -426,7 +446,10 @@ try:
     print("Hooks of movespeed.inl: %d sites, %d wrong %s" % (len(MOVE_HOOKS), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
     bad = [hex(va) for va, x in MOVE_VALUES if read(pi.hProcess, va + delta, 4) != struct.pack("<f", x)]
     print("Values of the constants of movespeed.inl: %d, wrong %s %s" % (len(MOVE_VALUES), bad, "OK" if not bad else "MISMATCH")); ok &= not bad
-    for va, k in LOOK_STEPS + WHEEL_TURN:
+    for va, k, x in LOCK_BOX:
+        got = read(pi.hProcess, va + delta, 6) + read(pi.hProcess, k + delta, 4); want = b"\xD9\x05" + struct.pack("<If", (k + delta) & 0xFFFFFFFF, x)
+        print("LockBox 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
+    for va, k in LOOK_STEPS + WHEEL_TURN + SNAP_REACH:
         got = read(pi.hProcess, va + delta, 6); want = b"\xD9\x05" + struct.pack("<I", (k + delta) & 0xFFFFFFFF)
         print("LookStep 0x%X %s" % (va, "OK" if got == want else "MISMATCH")); ok &= got == want
     got = read(pi.hProcess, CARRY_SLOW[0] + delta, 6)
