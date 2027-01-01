@@ -2038,3 +2038,17 @@ poll (`0x00ddb430`) then. Photo mode still needs the limiter hook.
 
 **Played** on 2026-12-30, 15 minutes at 140 to 250 fps (soldiers, Monsoon): 1,762 rolls, 882 of them repeats. Nearly all repeats came in one stretch of 8 seconds (74% of the rolls there). In these
 fights most decisions are rolled once per action, so the difference is smaller than the number of patched places suggests. The other parts of this section are not played yet.
+
+## 66. Menus that flicker above 1080p: the frame's drawing memory is full (static + log, 2027-01-01)
+
+Reported in GitHub issues 4 and 24: with a box open over a menu, and in the customize, collection and ranking screens, rows and buttons turn dark from one frame to the next at 2560x1440.
+- **The parts are missing, not drawn wrong.** Recording everything 150 frames were drawn with (states, samplers, constants) showed no difference in any state. The number of parts did differ: 320, 340 or 369 on
+  the same screen. From some point on the quads were gone and only texts followed. What shows is the picture under them.
+- **Cause.** Interface parts, texts and effects of a frame take their room from three blocks of fixed size, each split in two for two frames: objects 0x280000, vertices 0x34A000, indices 0x20B000 bytes
+  (`0x00a521fc` and `0x00a53234` -> `0x00eaf5e0` -> `0x00fa6050`; current blocks at `0x01edd490`, `494`, `498`). When one is full the part is skipped; the messages for it go to an empty function
+  (`0x00dd5650`). At 2560x1440 with a box open 1,749,984 bytes of vertices were used, the block has 1,724,416. 1.63 MB of that are there as soon as the 3D picture behind the menu is drawn. That part is taken to grow
+  with the number of pixels (not measured at other sizes). The game itself offers 1920x1080 at most.
+- A chapter and difficulty without a result table has fewer parts and did not flicker, which was the hint.
+- **Patch** (`src/primheap.inl`): above 1920x1080 the blocks for vertices and indices get the game's size times the number of pixels against 1080p, times 1.25, at most eight times the pixels. With twice the
+  size the flicker was gone in chapter select, customize and collection; with the final size also in the ranking list, which needs the most (1,976,832 bytes). `tests/test_primheap.cpp`. `LogUiOrder=1` logs the use of each block every second and the game's messages.
+- Checked and not the cause: colour space, other threads on the device, the HUD aspect matrices (section 26), vertex data overwritten while in use.

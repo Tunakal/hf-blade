@@ -230,6 +230,8 @@ SITES.update({"SnapDone%X" % v: (v, bytes.fromhex(b)) for v, b in ((0xBF30E0, "D
 SITES["SnapDone85C864"] = (0x85C864, bytes.fromhex("D95E54C7802401000000000000"))
 SITES["FallLimit"] = (0xBDDC68, bytes.fromhex("D98260010000"))
 SITES["TowerLand"] = (0xB7FD47, bytes.fromhex("85C074196A00"))
+# Drawing memory of a frame (primheap.inl)
+SITES.update({"PrimSizes%X" % v: (v, bytes.fromhex("C744241000002800C744241400A03400C744241800B02000")) for v in (0xA521FC, 0xA53234)})
 # Ground contact (groundcontact.inl)
 SITES.update({"ProxyCount124": (0x8E9A90, bytes.fromhex("01BE24010000")), "ProxyCount120": (0x8E98C7, bytes.fromhex("01BE20010000")),
               "SlopePush": (0xB7B0D6, bytes.fromhex("E8255BD6FF")), "GroundReach": (0xB86EEE, bytes.fromhex("D94004DEC2")),
